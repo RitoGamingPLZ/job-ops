@@ -69,19 +69,19 @@ async function baseDocument() {
 // sources must not prevent opening the library or spam warnings on every retry.
 const baseResumeFailureLoggedScopes = new Set<string>();
 async function syncLibrary() {
+  // Always offer the current base resume: the library imports it on the first build and again
+  // whenever it has been replaced, and skips it while it is unchanged.
   let base: ResumeV5Document | undefined;
-  if (libraryService.candidateLibraryNeedsFirstBuild()) {
-    try {
-      base = await baseDocument();
-    } catch (error) {
-      const { scopeKey } = getPrivateDataScope();
-      if (!baseResumeFailureLoggedScopes.has(scopeKey)) {
-        baseResumeFailureLoggedScopes.add(scopeKey);
-        logger.warn("Candidate library base resume unavailable", {
-          route: "/library",
-          error,
-        });
-      }
+  try {
+    base = await baseDocument();
+  } catch (error) {
+    const { scopeKey } = getPrivateDataScope();
+    if (!baseResumeFailureLoggedScopes.has(scopeKey)) {
+      baseResumeFailureLoggedScopes.add(scopeKey);
+      logger.warn("Candidate library base resume unavailable", {
+        route: "/library",
+        error,
+      });
     }
   }
   return libraryService.syncCandidateLibrary(base);
