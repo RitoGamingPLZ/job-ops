@@ -1429,3 +1429,43 @@ it("promotes only the reviewed fields and preserves unrelated library data", () 
     expect(api.commitLibraryEdit("promotion", request)).toEqual(result);
   });
 });
+
+it("imports the duties of a replaced base resume on the next sync, but not an unchanged one", async () => {
+  const experience = (id: string, company: string, duty: string) => ({
+    id,
+    hidden: false,
+    company,
+    position: "Engineer",
+    period: "2024 – Present",
+    location: "",
+    website: { url: "", label: "" },
+    description: `<ul><li>${duty}</li></ul>`,
+    roles: [],
+  });
+  document.sections.experience.items = [experience("old", "Old employer", "Shipped the old thing")];
+  await scope("tenant-a", async () => {
+    const { listExperienceBullets } = await import("../repositories/experience-bullets");
+    api.syncCandidateLibrary(document);
+    const duties = async () =>
+      (await listExperienceBullets(true))
+        .filter((item) => item.kind === "bullet")
+        .map((i) => i.text);
+    expect(await duties()).toEqual(["Shipped the old thing"]);
+
+    // The same base again adds nothing and leaves the library alone.
+    expect(api.syncCandidateLibrary(document)).toMatchObject({ created: 0 });
+
+    // A newly uploaded base brings its duties into the library, keeping the existing ones.
+    document.sections.experience.items = [
+      experience("old", "Old employer", "Shipped the old thing"),
+      experience("new", "New employer", "Led the new thing"),
+    ];
+    expect(api.syncCandidateLibrary(document).created).toBeGreaterThan(0);
+    expect(await duties()).toEqual(
+      expect.arrayContaining(["Shipped the old thing", "Led the new thing"]),
+    );
+
+    // And it is remembered: syncing it again does not re-import.
+    expect(api.syncCandidateLibrary(document)).toMatchObject({ created: 0 });
+  });
+});

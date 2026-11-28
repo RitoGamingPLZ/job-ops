@@ -579,8 +579,10 @@ it("retries the base import without log spam and preserves a successful first bu
     await request(`/experience-bullets/${item.id}`, "DELETE");
   }
   expect((await (await request("/library")).json()).data.items).toEqual([]);
+  // A manual sync reads the base again, but an unchanged base does not bring deleted items back.
   await request("/library/sync", "POST");
-  expect(load).toHaveBeenCalledTimes(4);
+  expect(load).toHaveBeenCalledTimes(5);
+  expect((await (await request("/library")).json()).data.items).toEqual([]);
   expect(warn).toHaveBeenCalledOnce();
 });
 

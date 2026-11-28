@@ -337,6 +337,35 @@ function normalizeStructured(input: ExperienceBulletInput): ExperienceBulletInpu
 }
 const FIRST_BUILD_KEY = "candidateLibraryFirstBuild";
 const FROZEN_IMPORT_KEY = "candidateLibraryFrozenResumesImported";
+// Fingerprint of the base resume the library last imported, so a replaced base is read again.
+const BASE_HASH_KEY = "candidateLibraryBaseHash";
+function baseFingerprint(base: ResumeV5Document): string {
+  return createHash("sha256").update(JSON.stringify(base)).digest("hex");
+}
+function importedBaseFingerprint(): string | null {
+  return (
+    db
+      .select({ value: schema.settings.value })
+      .from(schema.settings)
+      .where(and(privateDataScopeFilter(schema.settings), eq(schema.settings.key, BASE_HASH_KEY)))
+      .get()?.value ?? null
+  );
+}
+function rememberBaseFingerprint(value: string) {
+  const where = and(
+    privateDataScopeFilter(schema.settings),
+    eq(schema.settings.key, BASE_HASH_KEY),
+  );
+  if (importedBaseFingerprint() === null) {
+    const { tenantId, userId } = getPrivateDataScope();
+    db.insert(schema.settings).values({ tenantId, userId, key: BASE_HASH_KEY, value }).run();
+  } else {
+    db.update(schema.settings)
+      .set({ value, updatedAt: new Date().toISOString() })
+      .where(where)
+      .run();
+  }
+}
 function hasImportMarker(key: string): boolean {
   return !!db
     .select({ key: schema.settings.key })
@@ -390,6 +419,10 @@ export function syncCandidateLibrary(
 ): LibrarySyncResult {
   return db.transaction(() => {
     const firstBuild = candidateLibraryNeedsFirstBuild();
+    // A base resume is imported on the first build and again whenever it has been replaced or
+    // edited since; an unchanged one is not re-read, so facts the user deleted stay deleted.
+    const importedBase = base ? baseFingerprint(base) : null;
+    if (base && !firstBuild && importedBase === importedBaseFingerprint()) base = undefined;
     // Older completed builds already imported frozen resumes. Keep that
     // guarantee while allowing a missing base resume to be imported later.
     const importFrozen = firstBuild && !hasImportMarker(FROZEN_IMPORT_KEY);
@@ -494,7 +527,7 @@ export function syncCandidateLibrary(
       }
     }
     const baseParents = new Map<string, ExperienceBullet>();
-    if (firstBuild && base) {
+    if (base) {
       for (const item of base.sections.experience.items) {
         for (const role of [item, ...(item.roles ?? [])]) {
           if (
@@ -553,7 +586,7 @@ export function syncCandidateLibrary(
       }
     const saved = resumes();
     const documents = [
-      ...(firstBuild && base ? [{ document: base, source: "resume" as const }] : []),
+      ...(base ? [{ document: base, source: "resume" as const }] : []),
       ...saved
         .filter(({ status }) => importFrozen || !frozen(status))
         .map(({ resume }) => ({
@@ -695,6 +728,7 @@ export function syncCandidateLibrary(
         .values({ tenantId, userId, key: FIRST_BUILD_KEY, value: "1" })
         .run();
     }
+    if (base && importedBase) rememberBaseFingerprint(importedBase);
     return result;
   });
 }
