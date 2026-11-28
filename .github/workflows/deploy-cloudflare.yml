@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - main
+    # A push that only touches these files changes nothing that is deployed.
+    paths-ignore:
+      - README.md
+      - LICENSE
   workflow_dispatch:
 
 concurrency:
