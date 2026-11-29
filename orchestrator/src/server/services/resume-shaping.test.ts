@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildDefaultResumeDocument } from "./resume-document/document";
 import {
   budgetDuties,
+  dutyCapForRole,
   periodRecency,
   pickLines,
   shapeBaseExperience,
@@ -36,15 +37,19 @@ describe("periodRecency / sortByRecency", () => {
 });
 
 describe("budgetDuties", () => {
-  it("never allows more than 5 duties for a role", () => {
-    expect(budgetDuties([9, 6, 2])).toEqual([5, 5, 2]);
+  it("never allows more than 4 duties for a role", () => {
+    expect(budgetDuties([9, 6, 2])).toEqual([4, 4, 2]);
+  });
+
+  it("gives a role fewer duties the further down the list it sits", () => {
+    expect([0, 1, 2, 3, 4, 9].map(dutyCapForRole)).toEqual([4, 4, 3, 2, 1, 1]);
   });
 
   it("takes duties from the oldest roles first once the resume would pass two pages", () => {
-    // 5 + 5 + 5 + 5 + 5 = 25 wanted; 20 fit, and no role drops below 2.
-    const allowed = budgetDuties([5, 5, 5, 5, 5]);
+    // 6 x 4 = 24 wanted; 20 fit, and no role drops below 1.
+    const allowed = budgetDuties([4, 4, 4, 4, 4, 4]);
     expect(allowed.reduce((sum, count) => sum + count, 0)).toBe(20);
-    expect(allowed).toEqual([5, 5, 5, 3, 2]);
+    expect(allowed).toEqual([4, 4, 4, 4, 3, 1]);
   });
 
   it("leaves a short resume alone and does not invent duties", () => {
@@ -99,7 +104,7 @@ describe("shapeBaseExperience", () => {
   const duties = (prefix: string, count: number) =>
     Array.from({ length: count }, (_, i) => `${prefix} duty ${i + 1}`);
 
-  it("orders roles most recent first and keeps 4 duties for the two newest roles, 3 for older ones", () => {
+  it("orders roles most recent first and keeps fewer duties for each older role", () => {
     const document = buildDefaultResumeDocument() as ResumeV5Document;
     document.sections.experience.items = [
       role("old", "Old Co", "2012 – 2015", duties("old", 8)),
@@ -111,7 +116,7 @@ describe("shapeBaseExperience", () => {
     const shaped = shapeBaseExperience(document, "").sections.experience.items;
 
     expect(shaped.map((item) => item.id)).toEqual(["new", "mid", "first", "old"]);
-    expect(shaped.map((item) => getItemLines(item as never).length)).toEqual([4, 4, 3, 3]);
+    expect(shaped.map((item) => getItemLines(item as never).length)).toEqual([4, 4, 3, 2]);
   });
 
   it("keeps the duties that best match the job and leaves short roles whole", () => {
