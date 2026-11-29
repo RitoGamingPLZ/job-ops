@@ -35,7 +35,7 @@ Writing style formality: {{formality}}.
       "Controls selection priorities for targeted resume generation and regeneration from the candidate library. Job context, library facts, writing style, and output language are attached separately as JSON. The output format and grounded rewording contract are fixed and appended automatically.",
     placeholders: [] as const,
     defaultTemplate:
-      "Prioritize candidate library facts that best demonstrate the job's required skills and responsibilities. Select and order 1-4 relevant duties per role (never more than 4): 4 for the most recent or most relevant roles, and fewer, down to 1, for roles that are far in the past or not relevant to this job. Favor specific achievements and relevant project points over generic responsibilities. Keep the whole resume within 2 pages: be selective, drop weak or repetitive items, and keep it concise and easy to scan, using the supplied writing style preferences.",
+      "Prioritize candidate library facts that best demonstrate the job's required skills and responsibilities. Select and order 1-4 relevant duties per role (never more than 4): give more duties to the roles most relevant to this job (4 for the best matches), fewer to roles that are only partly relevant, and 1 to roles that are not relevant or are far in the past; recency breaks ties between equally relevant roles. Favor specific achievements and relevant project points over generic responsibilities. Keep the whole resume within 2 pages: be selective, drop weak or repetitive items, and keep it concise and easy to scan, using the supplied writing style preferences.",
   },
   tailoringPromptTemplate: {
     label: "Resume tailoring prompt",
