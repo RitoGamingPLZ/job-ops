@@ -523,6 +523,7 @@ describe("Targeted board workflow", () => {
     expect(await screen.findByText("Resume not prepared yet")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open resume" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Preview PDF" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Prepare resume" }));
     await waitFor(() => expect(api.processJob).toHaveBeenCalledWith("job-1"));
   });

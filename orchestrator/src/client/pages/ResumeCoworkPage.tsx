@@ -1,3 +1,4 @@
+import { ApplyButton } from "@/client/pages/job-page/ApplyPanel";
 import { librarySaveInput } from "@shared/library-save-input";
 import { LibraryEditDialog } from "@/client/components/cowork/LibraryEditDialog";
 import { useMediaQuery } from "@client/hooks/useMediaQuery";
@@ -1093,6 +1094,7 @@ function CoworkWorkspace({
             Preview
           </Button>
         )}
+        {!base && job && <ApplyButton job={job} disabled={busy} beforeStart={flush} />}
         {importControls}
         <Button variant="outline" onClick={() => void load()}>
           Retry
@@ -1143,6 +1145,7 @@ function CoworkWorkspace({
               Preview
             </Button>
           </fieldset>
+          {!base && job && <ApplyButton job={job} disabled={busy} beforeStart={flush} />}
           <Button disabled={busy || !pdfUrl} onClick={() => void downloadPdf()}>
             Download PDF
           </Button>
@@ -1239,6 +1242,7 @@ function CoworkWorkspace({
           </Button>
         )}
         {importControls}
+        {!base && job && <ApplyButton job={job} disabled={busy} beforeStart={flush} />}
         <Button
           size="sm"
           variant="outline"

@@ -8,6 +8,8 @@ import * as api from "@/client/api";
 import { ApplyPanel } from "./ApplyPanel";
 
 vi.mock("@/client/api", () => ({
+  getJob: vi.fn(),
+  processJob: vi.fn(),
   getLatestApplication: vi.fn(),
   startApplication: vi.fn(),
   answerApplication: vi.fn(),
@@ -51,6 +53,7 @@ function renderPanel(element: React.ReactElement = <ApplyPanel job={job} />) {
 describe("ApplyPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(api.getJob).mockResolvedValue(job);
   });
 
   it("offers to apply for a ready job and starts the attempt", async () => {
@@ -60,6 +63,23 @@ describe("ApplyPanel", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Apply" }));
     expect(api.startApplication).toHaveBeenCalledWith("job-1");
     expect(await screen.findByText(/Filling in the form/)).toBeTruthy();
+  });
+
+  it("prepares a targeted job with a missing resume before applying", async () => {
+    const target = {
+      ...job,
+      status: "discovered",
+      readyAt: new Date().toISOString(),
+      pdfFreshness: "missing",
+    } as Job;
+    vi.mocked(api.getLatestApplication).mockResolvedValue(null);
+    vi.mocked(api.getJob).mockResolvedValue(target);
+    vi.mocked(api.processJob).mockResolvedValue({ ...job, pdfFreshness: "current" });
+    vi.mocked(api.startApplication).mockResolvedValue(attempt({ status: "running" }));
+    renderPanel(<ApplyPanel job={target} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(api.startApplication).toHaveBeenCalledWith(job.id));
+    expect(api.processJob).toHaveBeenCalledWith(job.id);
   });
 
   it("shows nothing for a job that cannot be applied to and has no attempt", async () => {
