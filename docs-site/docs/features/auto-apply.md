@@ -70,6 +70,6 @@ When none of these apply, the application is submitted without a stop.
 ## Related pages
 
 - [Ready jobs and the orchestrator](/docs/features/orchestrator)
-- [Resume PDF](/docs/features/resume-pdf)
+- [Resume PDF](./resume-pdf.md)
 - [Post-application tracking](/docs/features/post-application-tracking) (settles "Check email" applications)
 - [Settings](/docs/features/settings)
