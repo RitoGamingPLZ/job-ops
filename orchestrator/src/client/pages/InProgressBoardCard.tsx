@@ -1,3 +1,4 @@
+import { ApplyButton } from "@/client/pages/job-page/ApplyPanel";
 import type { BoardColumn, JobListItem } from "@shared/types.js";
 import {
   CheckCircle2,
@@ -234,6 +235,7 @@ export const InProgressBoardCard: React.FC<InProgressBoardCardProps> = ({
       </div>
       {stage === "targeted" && (
         <div className="mt-3 flex flex-wrap gap-2" data-board-card-menu="">
+          <ApplyButton job={job} disabled={isMoving || isResumeBusy} />
           {showResumeActions && resumeState === "available" && (
             <>
               <Button size="sm" variant="outline" asChild>

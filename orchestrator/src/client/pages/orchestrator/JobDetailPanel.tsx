@@ -1,3 +1,4 @@
+import { ApplyButton } from "@/client/pages/job-page/ApplyPanel";
 import * as api from "@client/api";
 import { JobBriefPane, JobDescriptionPanel, JobHeader } from "@client/components";
 import { JobDetailsEditDrawer } from "@client/components/JobDetailsEditDrawer";
@@ -383,6 +384,7 @@ export const JobDetailPanel: React.FC<JobDetailPanelProps> = ({
                 </Button>
               </>
             )}
+            <ApplyButton job={selectedJob} disabled={primaryBusy} />
             {isTargeted(selectedJob) && resumeState === "available" && (
               <RegenerateResumeButton
                 job={selectedJob}

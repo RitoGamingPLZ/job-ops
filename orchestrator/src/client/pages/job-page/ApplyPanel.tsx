@@ -5,9 +5,12 @@ import type {
   ApplicationReviewReason,
   Job,
 } from "@shared/types";
+import { isTargeted } from "@shared/types.js";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ExternalLink, Loader2, Send, TriangleAlert } from "lucide-react";
 import React from "react";
+import { toast } from "sonner";
 import * as api from "@/client/api";
 import { invalidateJobData } from "@/client/hooks/queries/invalidate";
 import { showErrorToast } from "@/client/lib/error-toast";
@@ -37,9 +40,33 @@ const BLOCKER_TEXT: Record<string, string> = {
 const selectClass =
   "h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-type ApplyPanelProps = { job: Job };
+type ApplyPanelProps = {
+  job: Pick<Job, "id" | "status" | "readyAt">;
+  beforeStart?: () => Promise<boolean>;
+};
 
-export const ApplyPanel: React.FC<ApplyPanelProps> = ({ job }) => {
+export function ApplyButton({
+  job,
+  beforeStart,
+  disabled,
+}: ApplyPanelProps & { disabled?: boolean }) {
+  if (job.status !== "ready" && !isTargeted(job)) return null;
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="outline" disabled={disabled || job.status === "processing"}>
+          Apply
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[85vh] overflow-y-auto">
+        <DialogTitle>Job application</DialogTitle>
+        <ApplyPanel job={job} beforeStart={beforeStart} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export const ApplyPanel: React.FC<ApplyPanelProps> = ({ job, beforeStart }) => {
   const queryClient = useQueryClient();
   const latestKey = queryKeys.apply.latest(job.id);
   const latestQuery = useQuery({
@@ -62,7 +89,35 @@ export const ApplyPanel: React.FC<ApplyPanelProps> = ({ job }) => {
 
   const refresh = (next: ApplicationAttempt | null) => queryClient.setQueryData(latestKey, next);
   const start = useMutation({
-    mutationFn: () => api.startApplication(job.id),
+    mutationFn: async () => {
+      if (beforeStart && !(await beforeStart()))
+        throw new Error("Save your resume edits before applying.");
+      let current = await api.getJob(job.id);
+      if (
+        current.status === "discovered" &&
+        isTargeted(current) &&
+        current.pdfFreshness === "missing"
+      ) {
+        current = await api.processJob(job.id);
+        await invalidateJobData(queryClient, job.id);
+        if (current.status === "processing") {
+          toast.info("Preparing your resume. Click Apply again when it is ready.");
+          return null;
+        }
+      }
+      if (
+        current.status === "processing" ||
+        current.pdfRegenerating ||
+        current.pdfFreshness === "regenerating"
+      )
+        throw new Error("Your resume is being prepared. Try again when it is ready.");
+      if (
+        current.status === "ready" &&
+        (current.pdfFreshness === "missing" || current.pdfFreshness === "stale")
+      )
+        await api.generateJobPdf(job.id);
+      return api.startApplication(job.id);
+    },
     onSuccess: refresh,
     onError: (error) => showErrorToast(error, "Could not start the application"),
   });
@@ -70,7 +125,8 @@ export const ApplyPanel: React.FC<ApplyPanelProps> = ({ job }) => {
   const open =
     attempt &&
     !["confirmed", "submitted_unverified", "failed", "cancelled"].includes(attempt.status);
-  const canStart = job.status === "ready" && !open;
+  const canStart =
+    (job.status === "ready" || (job.status === "discovered" && isTargeted(job))) && !open;
   if (!attempt && !canStart) return null;
 
   return (
@@ -92,7 +148,11 @@ export const ApplyPanel: React.FC<ApplyPanelProps> = ({ job }) => {
                 Fills this job&apos;s application form with your resume and saved answers. New forms
                 stop for your review before anything is sent.
               </p>
-              <Button size="sm" disabled={start.isPending} onClick={() => start.mutate()}>
+              <Button
+                size="sm"
+                disabled={start.isPending || latestQuery.isPending || latestQuery.isError}
+                onClick={() => start.mutate()}
+              >
                 {start.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
                 {attempt ? "Try again" : "Apply"}
               </Button>

@@ -1559,6 +1559,14 @@ describe("explicit resume opening", () => {
         pdfSource: "generated",
       });
 
+    it("offers Apply in the tailored resume editor", async () => {
+      jobWith("current");
+      mocks.getResume.mockResolvedValue(state("Saved tailored", 7));
+      mount(false, new QueryClient(), "?mode=edit");
+      await screen.findByLabelText("Headline");
+      expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
+    });
+
     it.each(["missing", "stale"])(
       "renders a %s PDF before downloading it, after saving pending edits",
       async (freshness) => {

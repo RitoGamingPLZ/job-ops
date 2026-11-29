@@ -19,8 +19,8 @@ Each time a form is filled, the server also learns how that kind of form works. 
 
 ## How to use it
 
-1. Open a job that is **Ready** (it has a tailored resume) and find **Apply for me** on the overview.
-2. Click **Apply**. The form is filled in the background; this takes one to three minutes.
+1. Choose **Apply** on a targeted Kanban card, in the job detail panel, or in the job-specific resume editor. You can also open the job overview and find **Apply for me**.
+2. Click **Apply** in the application panel. If the job needs a resume, this starts preparation. Click **Apply** again when the resume is ready. The editor saves pending changes before applying. The form is filled in the background; this takes one to three minutes.
 3. Depending on what the form asked:
    - **Needs answers**: the form asked something we do not have an answer for (for example "Do you need sponsorship?"). Answer each question and press **Save and continue**. Your answers are saved and reused whenever another form asks the same question.
    - **Needs you**: the site showed a CAPTCHA, a sign-in or a verification code. Use **Open application** and finish on the company's site.
