@@ -765,6 +765,17 @@ h2:focus-within + .resume-section-controls,
   white-space: pre;
 }
 
+.resume-header:not(:focus-within)
+  .resume-contact:not([data-library])
+  .resume-contact-item[data-empty="true"] {
+  /* The base resume has no library ticks to hide them: show empty contacts to fill in. */
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  opacity: 0.55;
+}
 .resume-header:not(:focus-within) .resume-contact-item[data-empty="true"] {
   position: absolute;
   width: 1px;

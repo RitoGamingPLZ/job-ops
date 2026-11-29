@@ -13,6 +13,7 @@ import {
   isContactOnResume,
   isOnResume,
   KIND_SECTION,
+  refreshFromLibrary,
   libraryItemToResumeItem,
   type ResumeDoc,
   type ResumeItem,
@@ -1093,5 +1094,52 @@ describe("education points", () => {
     const [entry] = entries(stamped, "education");
     expect(entry.libraryId).toBe("education");
     expect(getItemLines(entry).map((line) => line.ref)).toEqual(["thesis"]);
+  });
+});
+
+describe("refreshFromLibrary", () => {
+  const mail = row("mail", "contact", "me@example.com", {
+    data: { type: "email", value: "me@example.com" },
+  });
+  const full = [...library, mail];
+
+  it("fills contacts, adds missing items with their points and restores library wording", () => {
+    const base = document();
+    const withDuty = {
+      ...base,
+      sections: {
+        ...base.sections,
+        experience: {
+          ...base.sections.experience,
+          items: [
+            setItemLines(
+              {
+                id: "exp",
+                hidden: false,
+                company: "Acme",
+                position: "Engineer",
+                period: "2020–2024",
+                location: "London",
+                website: { url: "", label: "" },
+                description: "",
+                roles: [],
+              },
+              [{ text: "Reworded duty", ref: "duty" }],
+            ),
+          ] as ResumeDoc["sections"]["experience"]["items"],
+        },
+      },
+    } as ResumeDoc;
+
+    const { doc, added, updated } = refreshFromLibrary(withDuty, full);
+
+    expect(doc.basics.email).toBe("me@example.com");
+    expect(getItemLines(entries(doc, "role")[0])[0].text).toBe("Built APIs & tools");
+    expect(entries(doc, "project")).toHaveLength(1);
+    expect(entries(doc, "education")).toHaveLength(1);
+    expect(added).toBeGreaterThanOrEqual(3);
+    expect(updated).toBeGreaterThanOrEqual(1);
+    // A second refresh has nothing left to do.
+    expect(refreshFromLibrary(doc, full).added).toBe(0);
   });
 });
