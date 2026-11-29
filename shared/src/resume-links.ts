@@ -466,8 +466,8 @@ function appendItem(doc: ResumeDoc, kind: CandidateItemKind, item: ResumeItem): 
  * Ticks a library item on (PRD R2):
  * - top-level kind: append its resume item to the end of its section, except
  *   a role goes right after the last experience entry with the same company
- *   (end of its job) when there is one; for role/project/education also append
- *   ALL its library children as linked lines.
+ *   (end of its job) when there is one; for role/project also append ALL its
+ *   library children as linked lines, and for education only its first point.
  * - bullet/project_point/education_point: append as a linked line to its parent's resume
  *   item, adding the parent first (without other children) if missing.
  * No-op when already on the resume. `library` = all library items.
@@ -504,6 +504,8 @@ export function addToResume(
           (child) => child.parentId === item.id && child.kind === LINE_KIND_FOR_PARENT[item.kind],
         )
         .sort((a, b) => a.position - b.position)
+        // A school project or thesis: one point is enough. Others can be ticked one by one.
+        .slice(0, item.kind === "education" ? 1 : undefined)
         .map((child) => ({ text: child.text, ref: child.id })),
     );
   }

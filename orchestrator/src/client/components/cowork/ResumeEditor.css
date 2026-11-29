@@ -59,6 +59,11 @@
 .resume-paper .resume-link-field > button[data-library-changed] {
   background: color-mix(in oklab, var(--warning) 15%, transparent);
 }
+/* The summary editor paints white over its wrapper, so tint the editor itself. */
+.resume-paper [data-library-changed] .resume-richtext,
+.resume-paper [data-library-changed] .resume-richtext .tiptap {
+  background: color-mix(in oklab, var(--warning) 15%, transparent);
+}
 .resume-paper input:not([type="checkbox"]):hover,
 .resume-paper textarea:hover {
   outline: 1px solid var(--border);

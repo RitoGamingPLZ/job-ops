@@ -1042,10 +1042,10 @@ describe("education points", () => {
   });
   const full = [...library, thesis, prize];
 
-  it("adds an education with all its points, and a single point under its education", () => {
+  it("adds an education with its first point, and any single point under its education", () => {
     const whole = addToResume(document(), education.id, full);
     const [entry] = entries(whole, "education");
-    expect(getItemLines(entry).map((line) => line.ref)).toEqual(["thesis", "prize"]);
+    expect(getItemLines(entry).map((line) => line.ref)).toEqual(["thesis"]);
 
     const single = addToResume(document(), prize.id, full);
     expect(entries(single, "education")).toHaveLength(1);
@@ -1056,7 +1056,7 @@ describe("education points", () => {
   });
 
   it("does not tint an education for carrying points, and follows a library edit to a point", () => {
-    const doc = addToResume(document(), education.id, full);
+    const doc = addToResume(addToResume(document(), education.id, full), prize.id, full);
     expect(changedLibraryFields(entries(doc, "education")[0], full)).toEqual({});
     const updated = applyLibraryUpdate(doc, thesis, { ...thesis, text: "Thesis on search" });
     expect(getItemLines(entries(updated, "education")[0])[0].text).toBe("Thesis on search");
