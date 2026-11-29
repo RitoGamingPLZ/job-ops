@@ -489,7 +489,21 @@ function CoworkWorkspace({
       }
     }
   }
-  async function syncLibrary() {
+  /** Remap this resume's lines and entries onto the library, then show the result. */
+  async function relinkResume() {
+    if (syncing.current || busy) return;
+    try {
+      const result = await syncLibrary(true);
+      toast.success(
+        result.created || result.linked
+          ? `Linked ${result.linked} line${result.linked === 1 ? "" : "s"} to the library; added ${result.created} new library item${result.created === 1 ? "" : "s"}`
+          : "Everything on this resume is already linked to the library",
+      );
+    } catch (failure) {
+      coworkError(failure);
+    }
+  }
+  async function syncLibrary(thisResumeOnly = false) {
     if (syncing.current || busy) throw new Error("A resume action is already running.");
     syncing.current = true;
     setBusy(true);
@@ -499,7 +513,11 @@ function CoworkWorkspace({
       // Sync can stamp refs and increment the server revision. Block every save
       // until we know that no reload is needed or have read that new revision.
       resumeReloadRequired.current = true;
-      const result = await api.syncCandidateLibrary();
+      const result = thisResumeOnly
+        ? await api.linkJobResumeToLibrary(jobId)
+        : await api.syncCandidateLibrary();
+      if (thisResumeOnly && result.created > 0)
+        setLibrary((await api.listCandidateLibrary()).items);
       if (result.linked > 0) {
         const next = await api.getJobResume(jobId);
         publish(next);
@@ -1133,6 +1151,17 @@ function CoworkWorkspace({
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void flush()}>
           Save now
         </Button>
+        {!base && job && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            title="Link every line and entry on this resume to the candidate library, adding library items for any that are missing"
+            onClick={() => void relinkResume()}
+          >
+            Re-link to library
+          </Button>
+        )}
         {!base && job && (
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setResetOpen(true)}>
             Reset to base

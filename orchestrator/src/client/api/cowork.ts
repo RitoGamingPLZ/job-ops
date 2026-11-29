@@ -46,6 +46,11 @@ export function listCandidateLibrary() {
 export function getLibraryItemUsage(id: string) {
   return fetchApi<LibraryItemUsage>(`/library/${encodeURIComponent(id)}/usage`);
 }
+export function linkJobResumeToLibrary(jobId: string) {
+  return fetchApi<LibrarySyncResult>(`/jobs/${encodeURIComponent(jobId)}/resume/link`, {
+    method: "POST",
+  });
+}
 export function syncCandidateLibrary() {
   return fetchApi<LibrarySyncResult>("/library/sync", { method: "POST" });
 }

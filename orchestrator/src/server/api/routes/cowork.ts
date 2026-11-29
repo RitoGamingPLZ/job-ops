@@ -270,6 +270,15 @@ coworkRouter.put(
     );
   }),
 );
+// Remap this resume's lines and entries onto the candidate library (creating missing items).
+coworkRouter.post(
+  "/jobs/:id/resume/link",
+  asyncRoute(async (req, res) => {
+    const job = await requireJob(String(req.params.id));
+    await ensureJobResume(job.id, { requestOrigin: resolveRequestOrigin(req) });
+    ok(res, libraryService.syncCandidateLibrary(undefined, undefined, { onlyJobId: job.id }));
+  }),
+);
 coworkRouter.delete(
   "/jobs/:id/resume",
   asyncRoute(async (req, res) => {
