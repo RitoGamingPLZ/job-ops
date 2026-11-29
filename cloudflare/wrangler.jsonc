@@ -90,6 +90,7 @@
     "DATA_DIR": "/app/data",
     "PORT": "3001",
     "APP_PUBLIC_URL": "https://jobdb.alanchiu.net",
+    "GMAIL_OAUTH_CLIENT_ID": "234806186668-0k8fn8t9njqh7slgdsk32g83c7tt1184.apps.googleusercontent.com",
     "JOBOPS_PUBLIC_BASE_URL": "https://jobdb.alanchiu.net",
     "R2_BUCKET_NAME": "job-ops-data",
     "WRITE_FREEZE": "0",
