@@ -416,6 +416,8 @@ export function candidateLibraryNeedsFirstBuild(): boolean {
 export function syncCandidateLibrary(
   base?: ResumeV5Document,
   revisions?: Map<string, { from: number; to: number }>,
+  /** Link only this job's resume (used when it is opened), leaving the others and the base alone. */
+  options?: { onlyJobId?: string },
 ): LibrarySyncResult {
   return db.transaction(() => {
     const firstBuild = candidateLibraryNeedsFirstBuild();
@@ -425,7 +427,7 @@ export function syncCandidateLibrary(
     if (base && !firstBuild && importedBase === importedBaseFingerprint()) base = undefined;
     // Older completed builds already imported frozen resumes. Keep that
     // guarantee while allowing a missing base resume to be imported later.
-    const importFrozen = firstBuild && !hasImportMarker(FROZEN_IMPORT_KEY);
+    const importFrozen = !options?.onlyJobId && firstBuild && !hasImportMarker(FROZEN_IMPORT_KEY);
     const all = library();
     const result: LibrarySyncResult = { created: 0, skipped: 0, linked: 0 };
     function add(input: ExperienceBulletInput): ExperienceBullet {
@@ -584,7 +586,9 @@ export function syncCandidateLibrary(
           .where(and(privateDataScopeFilter(table), eq(table.id, item.id)))
           .run();
       }
-    const saved = resumes();
+    const saved = options?.onlyJobId
+      ? resumes().filter(({ resume }) => resume.jobId === options.onlyJobId)
+      : resumes();
     const documents = [
       ...(base ? [{ document: base, source: "resume" as const }] : []),
       ...saved

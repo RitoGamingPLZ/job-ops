@@ -178,12 +178,22 @@ coworkRouter.get(
   "/jobs/:id/resume",
   asyncRoute(async (req, res) => {
     const job = await requireJob(String(req.params.id));
-    ok(
-      res,
-      await ensureJobResume(job.id, {
-        requestOrigin: resolveRequestOrigin(req),
-      }),
-    );
+    const resume = await ensureJobResume(job.id, {
+      requestOrigin: resolveRequestOrigin(req),
+    });
+    // Every line and entry on the resume should have a library item behind it: link what is not.
+    try {
+      const { created, linked } = libraryService.syncCandidateLibrary(undefined, undefined, {
+        onlyJobId: job.id,
+      });
+      if (created || linked) {
+        ok(res, await ensureJobResume(job.id));
+        return;
+      }
+    } catch (error) {
+      logger.warn("Could not link the resume to the candidate library", { jobId: job.id, error });
+    }
+    ok(res, resume);
   }),
 );
 coworkRouter.post(

@@ -1469,3 +1469,17 @@ it("imports the duties of a replaced base resume on the next sync, but not an un
     expect(api.syncCandidateLibrary(document)).toMatchObject({ created: 0 });
   });
 });
+
+it("links just one job's resume when asked to, leaving the other resumes alone", () => {
+  document.sections.experience.items = [experience()];
+  scope("tenant-a", () => {
+    job("first");
+    job("second");
+  });
+  const only = new Map<string, { from: number; to: number }>();
+  scope("tenant-a", () => api.syncCandidateLibrary(undefined, only, { onlyJobId: "second" }));
+  expect([...only.keys()]).toEqual(["second"]);
+  const rest = new Map<string, { from: number; to: number }>();
+  scope("tenant-a", () => api.syncCandidateLibrary(undefined, rest));
+  expect([...rest.keys()]).toEqual(["first"]);
+});

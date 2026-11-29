@@ -10,6 +10,7 @@ import {
 } from "@shared/resume-bullets";
 import {
   changedLibraryFields,
+  flattenExperienceRoles,
   getItemLines,
   type ResumeLine,
   removeFromResume,
@@ -32,6 +33,7 @@ import {
   type ReactNode,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useReducer,
   useRef,
   useState,
@@ -243,7 +245,7 @@ type Props = {
   contactsFromLibrary?: boolean;
 };
 export function ResumeEditor({
-  document,
+  document: sourceDocument,
   onChange,
   suggestions,
   onDismiss,
@@ -256,6 +258,9 @@ export function ResumeEditor({
   onSaveEntryToLibrary,
   contactsFromLibrary = false,
 }: Props) {
+  // Positions nested under an employer have no row of their own; show each as an entry so every
+  // duty can be edited. The flattened document is what gets saved with the next edit.
+  const document = useMemo(() => flattenExperienceRoles(sourceDocument), [sourceDocument]);
   const [addingSummary, setAddingSummary] = useState(
     Boolean(bulletsFromHtml(document.summary.content).length),
   );
