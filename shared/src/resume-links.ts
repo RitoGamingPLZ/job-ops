@@ -857,6 +857,33 @@ export function refreshFromLibrary(
 }
 
 /**
+ * Replaces the contacts and every library-backed section of a resume with what the library holds:
+ * every contact, role, project, skill group, education, award and certification, each with all its
+ * points, all linked. Layout, summary, headline and custom sections are kept.
+ */
+export function resetToLibrary(
+  document: ResumeDoc,
+  library: ExperienceBullet[],
+): { doc: ResumeDoc; added: number } {
+  const sections = { ...document.sections } as Record<string, { items: unknown[] }>;
+  for (const key of [...Object.values(KIND_SECTION), "profiles"] as string[])
+    if (sections[key]) sections[key] = { ...sections[key], items: [] };
+  const blank = {
+    ...document,
+    basics: {
+      ...document.basics,
+      email: "",
+      phone: "",
+      location: "",
+      website: { ...document.basics.website, url: "", label: "" },
+    },
+    sections: sections as unknown as ResumeDoc["sections"],
+  } as ResumeDoc;
+  const { doc, added } = refreshFromLibrary(blank, library);
+  return { doc, added };
+}
+
+/**
  * Employers with several positions keep the extra positions in `item.roles`, which the editor does
  * not show, so their duties could be neither read nor edited there. Give every position its own
  * experience entry (the shape generated resumes already use), keeping each one's own library

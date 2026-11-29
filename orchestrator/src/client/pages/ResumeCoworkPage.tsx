@@ -11,7 +11,13 @@ import {
   updateDesignResume,
   warmPdfRenderer,
 } from "@client/api/settings-profile";
-import { getItemLines, isOnResume, refreshFromLibrary, setItemLines } from "@shared/resume-links";
+import {
+  getItemLines,
+  isOnResume,
+  refreshFromLibrary,
+  resetToLibrary,
+  setItemLines,
+} from "@shared/resume-links";
 import type {
   DesignResumeDocument,
   EntrySection,
@@ -165,6 +171,7 @@ function CoworkWorkspace({
   const lastInsert = useRef<{ key: string; time: number } | null>(null);
   const [rendering, setRendering] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
+  const [resetLibraryOpen, setResetLibraryOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [rightTab, setRightTab] = useState<"library" | "match">("library");
   const [chatPrompt, setChatPrompt] = useState<string | null>(null);
@@ -438,6 +445,7 @@ function CoworkWorkspace({
         !busy &&
         !conflictOpen &&
         !resetOpen &&
+        !resetLibraryOpen &&
         history.current.length
       ) {
         event.preventDefault();
@@ -446,7 +454,7 @@ function CoworkWorkspace({
     };
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [undo, busy, conflictOpen, resetOpen]);
+  }, [undo, busy, conflictOpen, resetOpen, resetLibraryOpen]);
   async function resolveConflict(keepMine: boolean) {
     const remote = conflict.current;
     if (!remote || !latest.current) return;
@@ -518,6 +526,13 @@ function CoworkWorkspace({
     }
     edit(doc);
     toast.success(`Linked to the library: ${added} added, ${updated} updated. Undo reverses it.`);
+  }
+  /** Replace the base resume's contacts and entries with the library's (Undo reverses it). */
+  function resetBaseToLibrary() {
+    const current = latest.current?.document;
+    if (!current || busy) return;
+    edit(resetToLibrary(current, library).doc);
+    toast.success("Base resume reset to the candidate library. Undo reverses it.");
   }
   async function syncLibrary(thisResumeOnly = false) {
     if (syncing.current || busy) throw new Error("A resume action is already running.");
@@ -1189,6 +1204,17 @@ function CoworkWorkspace({
             Link to library
           </Button>
         )}
+        {base && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            title="Replace the base resume's contacts and entries with everything in the candidate library"
+            onClick={() => setResetLibraryOpen(true)}
+          >
+            Reset to library
+          </Button>
+        )}
         {!base && job && (
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setResetOpen(true)}>
             Reset to base
@@ -1525,6 +1551,22 @@ function CoworkWorkspace({
               Use latest
             </Button>
             <Button onClick={() => void resolveConflict(true)}>Keep mine</Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={resetLibraryOpen} onOpenChange={setResetLibraryOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Reset to library?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This replaces the base resume’s contacts, experience, projects, skills, education,
+              awards and certifications with everything in your candidate library. Your headline,
+              summary and layout are kept. Undo reverses it until you leave this page.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={resetBaseToLibrary}>Reset base resume</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
