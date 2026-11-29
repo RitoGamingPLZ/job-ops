@@ -8,6 +8,7 @@ import { syncCandidateLibrary } from "./candidate-library";
 import { loadBaseResumeSource } from "./pdf";
 import { generateResumeFromLibrary } from "./resume-from-library";
 import { prepareTailoredResumeForPdf } from "./resume-document";
+import { shapeBaseExperience } from "./resume-shaping";
 
 export type JobResume = JobResumeState;
 
@@ -85,7 +86,8 @@ async function materializeJobResume(
       jobDescription: job.jobDescription ?? "",
       selectedProjectIds: job.selectedProjectIds,
     });
-    document = prepared.data as ResumeV5Document;
+    // The base resume lists every duty; a job resume shows the recent roles first, a few duties each.
+    document = shapeBaseExperience(prepared.data as ResumeV5Document, job.jobDescription ?? "");
   }
   let saved: JobResume;
   try {

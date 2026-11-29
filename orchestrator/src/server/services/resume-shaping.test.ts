@@ -1,0 +1,108 @@
+import { getItemLines } from "@shared/resume-links";
+import type { ResumeV5Document } from "@shared/types";
+import { describe, expect, it } from "vitest";
+import { buildDefaultResumeDocument } from "./resume-document/document";
+import { periodRecency, pickLines, shapeBaseExperience, sortByRecency } from "./resume-shaping";
+
+describe("periodRecency / sortByRecency", () => {
+  it("ranks a current role first, then by end date, then by start date", () => {
+    const periods = [
+      "2015 – 2018",
+      "Jan 2022 – Present",
+      "2019 – 2021",
+      "2010 – 2018",
+      "Mar 2021 - Dec 2021",
+    ];
+    expect(sortByRecency(periods, (p) => p)).toEqual([
+      "Jan 2022 – Present",
+      "Mar 2021 - Dec 2021",
+      "2019 – 2021",
+      "2015 – 2018",
+      "2010 – 2018",
+    ]);
+  });
+
+  it("treats a lone year as a role that started and ended then, and keeps undated items last in order", () => {
+    expect(periodRecency("2020")).toEqual({ end: 2020 * 12 + 11, start: 2020 * 12 + 11 });
+    expect(periodRecency("Summer")).toBeNull();
+    expect(sortByRecency(["b", "2020", "a"], (p) => p)).toEqual(["2020", "b", "a"]);
+  });
+});
+
+describe("pickLines", () => {
+  const lines = [
+    "Wrote docs",
+    "Built React dashboards",
+    "Ran the standup",
+    "Optimised SQL queries",
+    "Hired",
+  ].map((text) => ({ text }));
+
+  it("keeps the lines that match the job, in their original order", () => {
+    expect(pickLines(lines, "We need React and SQL experience", 2).map((l) => l.text)).toEqual([
+      "Built React dashboards",
+      "Optimised SQL queries",
+    ]);
+  });
+
+  it("returns everything when there are few enough lines", () => {
+    expect(pickLines(lines, "", 10)).toHaveLength(5);
+  });
+});
+
+describe("shapeBaseExperience", () => {
+  const role = (id: string, company: string, period: string, duties: string[]) => ({
+    id,
+    hidden: false,
+    company,
+    position: "Engineer",
+    period,
+    location: "",
+    website: { url: "", label: "" },
+    description: `<ul>${duties.map((duty) => `<li>${duty}</li>`).join("")}</ul>`,
+    roles: [],
+  });
+  const duties = (prefix: string, count: number) =>
+    Array.from({ length: count }, (_, i) => `${prefix} duty ${i + 1}`);
+
+  it("orders roles most recent first and keeps 4 duties for the two newest roles, 3 for older ones", () => {
+    const document = buildDefaultResumeDocument() as ResumeV5Document;
+    document.sections.experience.items = [
+      role("old", "Old Co", "2012 – 2015", duties("old", 8)),
+      role("new", "New Co", "2023 – Present", duties("new", 8)),
+      role("mid", "Mid Co", "2018 – 2022", duties("mid", 8)),
+      role("first", "First Co", "2016 – 2017", duties("first", 8)),
+    ];
+
+    const shaped = shapeBaseExperience(document, "").sections.experience.items;
+
+    expect(shaped.map((item) => item.id)).toEqual(["new", "mid", "first", "old"]);
+    expect(shaped.map((item) => getItemLines(item as never).length)).toEqual([4, 4, 3, 3]);
+  });
+
+  it("keeps the duties that best match the job and leaves short roles whole", () => {
+    const document = buildDefaultResumeDocument() as ResumeV5Document;
+    document.sections.experience.items = [
+      role("a", "A", "2020 – Present", [
+        "Managed budgets",
+        "Built Kubernetes clusters",
+        "Organised events",
+        "Wrote Terraform modules",
+        "Answered email",
+        "Operated Kubernetes in production",
+      ]),
+      role("b", "B", "2018 – 2020", ["Only duty"]),
+    ];
+
+    const shaped = shapeBaseExperience(document, "Kubernetes and Terraform engineer").sections
+      .experience.items;
+
+    expect(getItemLines(shaped[0] as never).map((line) => line.text)).toEqual([
+      "Managed budgets",
+      "Built Kubernetes clusters",
+      "Wrote Terraform modules",
+      "Operated Kubernetes in production",
+    ]);
+    expect(getItemLines(shaped[1] as never)).toHaveLength(1);
+  });
+});

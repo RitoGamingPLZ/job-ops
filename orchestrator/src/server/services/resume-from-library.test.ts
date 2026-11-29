@@ -908,7 +908,7 @@ describe("generateResumeFromLibrary", () => {
       "<p>Base project intro</p>",
     );
   });
-  it("retains library chronology for reordered and omitted model roles", async () => {
+  it("lists roles most recent first, moving one ahead only when the model promotes it", async () => {
     base = await generateResumeFromLibrary(base, createJob(), library);
     const older = {
       id: "role2",
@@ -917,9 +917,10 @@ describe("generateResumeFromLibrary", () => {
     };
     selection.experience = [older, ...selection.experience];
     let result = await generateResumeFromLibrary(base, createJob(), library);
+    // The model put the undated older role first, so that promotion is honoured.
     expect(result.sections.experience.items.map((item) => item.libraryId)).toEqual([
-      "role",
       "role2",
+      "role",
     ]);
     selection.experience = [older];
     result = await generateResumeFromLibrary(base, createJob(), library);
@@ -1036,14 +1037,16 @@ describe("generateResumeFromLibrary", () => {
       crowded,
     );
     const supplied = JSON.parse(mocks.callJson.mock.calls[0][0].messages[1].content).library;
-    expect(getItemLines(result.sections.experience.items[0])).toEqual(
+    const lines = getItemLines(result.sections.experience.items[0]);
+    // Only duties from the bounded catalog, and a few of them rather than all.
+    const allowed = new Set(
       supplied
         .filter((entry: ExperienceBullet) => entry.kind === "bullet" && entry.parentId === "role")
-        .map((entry: ExperienceBullet) => ({
-          text: entry.text,
-          ref: entry.id,
-        })),
+        .map((entry: ExperienceBullet) => entry.id),
     );
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.length).toBeLessThanOrEqual(4);
+    expect(lines.every((line) => line.ref && allowed.has(line.ref))).toBe(true);
   });
   it("imports no rewritten line or duplicate on following library syncs in either tenant", async () => {
     selection.experience[0].lines[0].text = "Job-only duty rewrite";

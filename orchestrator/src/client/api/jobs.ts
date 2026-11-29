@@ -97,6 +97,15 @@ export async function generateMissingResumes(): Promise<{
   return fetchApi("/jobs/actions/generate-missing-resumes", { method: "POST" });
 }
 
+export async function resetResumesToBase(): Promise<{
+  reset: number;
+  kept: number;
+  jobIds: string[];
+  alreadyRunning: boolean;
+}> {
+  return fetchApi("/jobs/actions/reset-resumes", { method: "POST" });
+}
+
 export async function untargetJob(id: string): Promise<Job> {
   return fetchApi<Job>(`/jobs/${encodeURIComponent(id)}/target`, {
     method: "DELETE",
