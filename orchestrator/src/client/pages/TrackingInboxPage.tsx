@@ -1,4 +1,5 @@
 import { formatEmailDate } from "@client/lib/email-display";
+import { waitForGmailOauthResult } from "@client/lib/gmail-oauth";
 import type {
   JobListItem,
   PostApplicationInboxItem,
@@ -57,17 +58,8 @@ import * as api from "../api";
 import { EmptyState, PageHeader, PageMain } from "../components";
 import { EmailViewerList } from "./tracking-inbox/EmailViewerList";
 
-const GMAIL_OAUTH_RESULT_TYPE = "gmail-oauth-result";
-const GMAIL_OAUTH_TIMEOUT_MS = 3 * 60 * 1000;
 const EMPTY_INBOX_ITEMS: PostApplicationInboxItem[] = [];
 const EMPTY_SYNC_RUNS: PostApplicationSyncRun[] = [];
-
-type GmailOauthResultMessage = {
-  type: string;
-  state?: string;
-  code?: string;
-  error?: string;
-};
 
 export const TrackingInboxPage: React.FC = () => {
   const [provider, setProvider] = useState<PostApplicationProvider>("gmail");
@@ -195,67 +187,12 @@ export const TrackingInboxPage: React.FC = () => {
     });
   }, [appliedJobs, inbox, selectedRunItems]);
 
-  const waitForGmailOauthResult = useCallback(
-    (expectedState: string, popup: Window): Promise<{ code?: string; error?: string }> => {
-      return new Promise((resolve, reject) => {
-        let settled = false;
-
-        const close = () => {
-          window.clearTimeout(timeoutId);
-          window.clearInterval(closedCheckId);
-          window.removeEventListener("message", onMessage);
-        };
-
-        const finishResolve = (value: { code?: string; error?: string }) => {
-          if (settled) return;
-          settled = true;
-          close();
-          try {
-            popup.close();
-          } catch {
-            // Ignore cross-window close errors.
-          }
-          resolve(value);
-        };
-
-        const finishReject = (message: string) => {
-          if (settled) return;
-          settled = true;
-          close();
-          reject(new Error(message));
-        };
-
-        const onMessage = (event: MessageEvent<unknown>) => {
-          if (event.origin !== window.location.origin) return;
-          const data = event.data as GmailOauthResultMessage | undefined;
-          if (!data || data.type !== GMAIL_OAUTH_RESULT_TYPE) return;
-          if (data.state !== expectedState) return;
-          finishResolve({
-            ...(data.code ? { code: data.code } : {}),
-            ...(data.error ? { error: data.error } : {}),
-          });
-        };
-
-        const timeoutId = window.setTimeout(() => {
-          finishReject("Timed out waiting for Gmail OAuth response.");
-        }, GMAIL_OAUTH_TIMEOUT_MS);
-
-        const closedCheckId = window.setInterval(() => {
-          if (!popup.closed) return;
-          finishReject("Gmail OAuth window was closed before completion.");
-        }, 250);
-
-        window.addEventListener("message", onMessage);
-      });
-    },
-    [],
-  );
-
   const runProviderAction = useCallback(
     async (action: "connect" | "sync" | "disconnect") => {
       setIsActionLoading(true);
       setActiveAction(action);
       let syncToastId: string | number | null = null;
+      let gmailPopup: Window | null = null;
       try {
         if (action === "connect") {
           trackProductEvent("tracking_inbox_connect_started", {
@@ -271,15 +208,11 @@ export const TrackingInboxPage: React.FC = () => {
             return;
           }
 
-          const oauthStart = await api.postApplicationGmailOauthStart({
-            accountKey,
-          });
-          const popup = window.open(
-            oauthStart.authorizationUrl,
-            "gmail-oauth-connect",
-            "popup,width=520,height=720",
-          );
-          if (!popup) {
+          if (typeof BroadcastChannel === "undefined") {
+            throw new Error("Gmail sign-in requires a browser that supports BroadcastChannel.");
+          }
+          gmailPopup = window.open("about:blank", "_blank", "popup,width=520,height=720");
+          if (!gmailPopup) {
             trackProductEvent("tracking_inbox_connect_completed", {
               provider,
               result: "error",
@@ -288,7 +221,12 @@ export const TrackingInboxPage: React.FC = () => {
             return;
           }
 
-          const oauthResult = await waitForGmailOauthResult(oauthStart.state, popup);
+          const { authorizationUrl, state } = await api.postApplicationGmailOauthStart({
+            accountKey,
+          });
+          const result = waitForGmailOauthResult(gmailPopup, authorizationUrl, state);
+          gmailPopup = null;
+          const oauthResult = await result;
           if (oauthResult.error) {
             throw new Error(`Gmail OAuth failed: ${oauthResult.error}`);
           }
@@ -298,7 +236,7 @@ export const TrackingInboxPage: React.FC = () => {
 
           await api.postApplicationGmailOauthExchange({
             accountKey,
-            state: oauthStart.state,
+            state,
             code: oauthResult.code,
           });
           trackProductEvent("tracking_inbox_connect_completed", {
@@ -373,19 +311,12 @@ export const TrackingInboxPage: React.FC = () => {
           showErrorToast(error, `Failed to ${action} provider connection`);
         }
       } finally {
+        gmailPopup?.close();
         setActiveAction(null);
         setIsActionLoading(false);
       }
     },
-    [
-      accountKey,
-      isDefaultAccountKey,
-      maxMessages,
-      provider,
-      refresh,
-      searchDays,
-      waitForGmailOauthResult,
-    ],
+    [accountKey, isDefaultAccountKey, maxMessages, provider, refresh, searchDays],
   );
 
   const handleDecision = useCallback(

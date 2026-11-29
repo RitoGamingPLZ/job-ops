@@ -74,6 +74,11 @@ Not required for JobOps Gmail ingestion:
 
 ## Common problems
 
+### Gmail sign-in does not finish
+
+- Allow popups for your JobOps site, then select **Connect Gmail** again.
+- Complete Google consent in the popup. If you close it early, JobOps resets the connection attempt after three minutes.
+
 ### Redirect URI mismatch
 
 - Symptom: Google returns `redirect_uri_mismatch`.

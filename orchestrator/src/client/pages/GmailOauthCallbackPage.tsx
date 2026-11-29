@@ -1,6 +1,7 @@
 import type React from "react";
 import { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
+import { publishGmailOauthResult } from "@client/lib/gmail-oauth";
 
 export const GmailOauthCallbackPage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -10,17 +11,11 @@ export const GmailOauthCallbackPage: React.FC = () => {
     const state = searchParams.get("state");
     const error = searchParams.get("error");
 
-    if (window.opener && !window.opener.closed) {
-      window.opener.postMessage(
-        {
-          type: "gmail-oauth-result",
-          code,
-          state,
-          error,
-        },
-        window.location.origin,
-      );
-    }
+    if (!state || typeof BroadcastChannel === "undefined") return;
+    publishGmailOauthResult(state, {
+      code: code ?? undefined,
+      error: error ?? (code ? undefined : "no_authorization_code"),
+    });
 
     window.close();
   }, [searchParams]);
