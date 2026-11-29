@@ -957,6 +957,18 @@ describe("generateResumeFromLibrary", () => {
       "mid",
     ]);
   });
+  it("keeps one point under an education, the one that best matches the job", async () => {
+    const points = ["Choir society", "Built a Kubernetes scheduler", "Rowing"].map((text, index) =>
+      item(`edu-point-${index}`, "education_point", text, { parentId: "school", position: index }),
+    );
+    const job = createJob();
+    job.jobDescription = "Kubernetes engineer";
+    const result = await generateResumeFromLibrary(base, job, [...library, ...points]);
+    const education = result.sections.education.items.find((entry) => entry.libraryId === "school");
+    expect(getItemLines(education as never)).toEqual([
+      { text: "Built a Kubernetes scheduler", ref: "edu-point-1" },
+    ]);
+  });
   it("holds the model to four duties for a role", async () => {
     const many = Array.from({ length: 8 }, (_, index) =>
       item(`many-${index}`, "bullet", `Extra duty ${index}`, { parentId: "role" }),
