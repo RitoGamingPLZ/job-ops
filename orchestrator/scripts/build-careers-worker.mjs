@@ -24,6 +24,7 @@ function exportedNames(file) {
  * Keeps database/SQLite modules out of the stateless careers-site worker bundle. The caller sends
  * its own LLM connection with every learn request, so the tenant-settings helpers (which read the
  * database) are never reached here: calling one throws instead of opening a database.
+ * Gemini accounting stays in the app server, where the workspace and account are available.
  */
 const stubDbModulesPlugin = {
   name: "stub-db-modules",
@@ -43,6 +44,14 @@ const stubDbModulesPlugin = {
       path: args.path,
       namespace: "careers-worker-stub",
       pluginData: { names: exportedNames(settingsRepo) },
+    }));
+    pluginBuild.onResolve({ filter: /^\.\/gemini-usage$/ }, (args) => ({
+      path: args.path,
+      namespace: "careers-worker-usage-stub",
+    }));
+    pluginBuild.onLoad({ filter: /.*/, namespace: "careers-worker-usage-stub" }, () => ({
+      contents: "export async function recordGeminiResponse() {}",
+      loader: "js",
     }));
     pluginBuild.onLoad({ filter: /.*/, namespace: "careers-worker-stub" }, (args) => {
       const names = args.pluginData?.names ?? stubs.get(args.path) ?? [];
