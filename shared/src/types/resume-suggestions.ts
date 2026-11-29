@@ -8,7 +8,7 @@ export type EntrySection =
   | "awards"
   | "certifications";
 export type LineParent = {
-  section: "experience" | "projects";
+  section: "experience" | "projects" | "education";
   itemId: string;
 };
 export type LineTarget = LineParent & {

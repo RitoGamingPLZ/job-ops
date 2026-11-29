@@ -9,6 +9,7 @@ import {
   includeLibraryItem,
   isContactOnResume,
   isOnResume,
+  PARENT_KIND_FOR_LINE,
   removeFromResume,
   setContactOnResume,
   stampLibraryRefs,
@@ -84,19 +85,14 @@ function validate(input: ExperienceBulletInput, all: ExperienceBullet[], id?: st
     )
       throw badRequest("Invalid contact data");
   }
-  const parentKind = kind === "bullet" ? "role" : kind === "project_point" ? "project" : null;
+  const parentKind = PARENT_KIND_FOR_LINE[kind] ?? null;
   if (input.parentId) {
     const parent = all.find((item) => item.id === input.parentId);
     if (!parentKind || parent?.kind !== parentKind || parent.id === id)
       throw badRequest("Invalid library parent");
-  } else if (kind === "project_point") throw badRequest("Project point requires a project parent");
-  if (
-    id &&
-    all.some(
-      (item) =>
-        item.parentId === id && (item.kind === "bullet" ? kind !== "role" : kind !== "project"),
-    )
-  )
+  } else if (kind === "project_point" || kind === "education_point")
+    throw badRequest("A library point requires its parent");
+  if (id && all.some((item) => item.parentId === id && PARENT_KIND_FOR_LINE[item.kind] !== kind))
     throw badRequest("Item kind is incompatible with its children");
 }
 function parentFields(parent: ExperienceBullet | undefined) {
@@ -586,6 +582,19 @@ export function syncCandidateLibrary(
           .where(and(privateDataScopeFilter(table), eq(table.id, item.id)))
           .run();
       }
+    // An education keeps its points as library lines, like a project. Move the bullets an
+    // older education description held into points, leaving only its prose behind.
+    for (const education of all.filter((item) => item.kind === "education")) {
+      const { introHtml, bullets } = splitDescription(String(education.data?.description ?? ""));
+      if (!bullets.length) continue;
+      for (const text of bullets)
+        add({ kind: "education_point", text, parentId: education.id, source: "resume" });
+      education.data = { ...education.data, description: introHtml };
+      db.update(table)
+        .set({ data: education.data, updatedAt: new Date().toISOString() })
+        .where(and(privateDataScopeFilter(table), eq(table.id, education.id)))
+        .run();
+    }
     const saved = options?.onlyJobId
       ? resumes().filter(({ resume }) => resume.jobId === options.onlyJobId)
       : resumes();
@@ -666,23 +675,29 @@ export function syncCandidateLibrary(
             data: { keywords: item.keywords },
             source,
           });
-      for (const item of document.sections.education.items)
-        if (!item.libraryId)
-          add({
-            kind: "education",
-            text: item.degree,
-            data: {
-              schemaVersion: 2,
-              area: item.area,
-              grade: item.grade,
-              description: item.description,
-              website: item.website,
-              school: item.school,
-              location: item.location,
-              period: item.period,
-            },
-            source,
-          });
+      for (const item of document.sections.education.items) {
+        const { introHtml, bullets } = splitDescription(item.description);
+        const parent = parentFor(item, {
+          kind: "education",
+          text: item.degree,
+          data: {
+            schemaVersion: 2,
+            area: item.area,
+            grade: item.grade,
+            description: introHtml,
+            website: item.website,
+            school: item.school,
+            location: item.location,
+            period: item.period,
+          },
+          source,
+        });
+        if (!parent) continue;
+        for (const [index, text] of bullets.entries()) {
+          if (Array.isArray(item.bulletRefs) && item.bulletRefs[index]) continue;
+          add({ kind: "education_point", text, parentId: parent.id, source });
+        }
+      }
       for (const item of document.sections.awards.items)
         if (!item.libraryId)
           add({

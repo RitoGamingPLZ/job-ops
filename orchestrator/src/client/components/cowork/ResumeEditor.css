@@ -452,6 +452,9 @@
 .resume-awards .resume-simple-item ~ .resume-simple-item {
   margin-top: var(--rs-line-item-gap);
 }
+.resume-simple-item > .resume-bullets {
+  flex: 0 0 100%;
+}
 .resume-paper .resume-simple-item input {
   flex: 1;
   width: 0;

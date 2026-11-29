@@ -12,7 +12,8 @@ export type ExperienceBulletSource = "resume" | "manual" | "ai_extract" | "job_r
  * - project:       text = name; data = { period, website }
  * - project_point: text = point; parentId = project id
  * - skill:         text = label; data = { keywords: string[] }
- * - education:     text = degree (the one line); data = { school, location, period }
+ * - education:     text = degree; data = { school, location, period, area, grade, description (intro) }
+ * - education_point: text = point; parentId = education id
  * - award:         text = title (the one line); data = { date }
  * - certification: text = description (the one line); data = { issuer, website, date }
  * Website in role/project/certification data is the v5 { url, label } object;
@@ -26,6 +27,7 @@ export type CandidateItemKind =
   | "project_point"
   | "skill"
   | "education"
+  | "education_point"
   | "award"
   | "certification";
 
@@ -37,6 +39,7 @@ export const CANDIDATE_ITEM_KINDS: readonly CandidateItemKind[] = [
   "project_point",
   "skill",
   "education",
+  "education_point",
   "award",
   "certification",
 ];
@@ -47,7 +50,7 @@ export interface ExperienceBullet {
   kind: CandidateItemKind;
   /** Kind-specific fields, see CandidateItemKind. null for bullet/project_point. */
   data: Record<string, unknown> | null;
-  /** bullet → role id, project_point → project id; null otherwise. */
+  /** bullet → role id, project_point → project id, education_point → education id; null otherwise. */
   parentId: string | null;
   /** Library order within its parent (or within its kind). */
   position: number;

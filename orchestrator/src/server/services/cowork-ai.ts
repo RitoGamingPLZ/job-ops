@@ -3,7 +3,14 @@ import { badRequest, upstreamError } from "@infra/errors";
 import { listExperienceBullets } from "@server/repositories/experience-bullets";
 import { safeParseV5ResumeData } from "@server/services/resume-document/schema/v5";
 import { htmlToPlainText, splitDescription } from "@shared/resume-bullets";
-import { getItemLines, KIND_SECTION, sameLineText } from "@shared/resume-links";
+import {
+  getItemLines,
+  KIND_SECTION,
+  LINE_KINDS,
+  lineKindForSection,
+  PARENT_KIND_FOR_LINE,
+  sameLineText,
+} from "@shared/resume-links";
 import {
   decodeProviderSuggestion,
   suggestionProviderJsonSchema,
@@ -491,8 +498,7 @@ export function prepareCoworkPrompt(
   const byId = new Map(available.map((item) => [item.id, item]));
   const onResume = linkedLibraryIds(context);
   const referenced = new Set(context.referencedBulletIds);
-  const isLine = (item: ExperienceBullet) =>
-    item.kind === "bullet" || item.kind === "project_point";
+  const isLine = (item: ExperienceBullet) => LINE_KINDS.includes(item.kind);
   const prioritized = [
     ...Array.from(referenced).flatMap((id) => byId.get(id) ?? []),
     ...available.filter((item) => onResume.has(item.id)),
@@ -541,7 +547,7 @@ export function filterCoworkSuggestions(
   const find = (section: string, id: string) =>
     visibleSectionItems(context, section).find((item) => item.id === id);
   const lineTarget = (target: {
-    section: "experience" | "projects";
+    section: "experience" | "projects" | "education";
     itemId: string;
     bulletIndex: number;
     previousText: string;
@@ -568,9 +574,8 @@ export function filterCoworkSuggestions(
         const row = catalog.get(s.libraryId);
         return row &&
           !visibleOnResume.has(row.id) &&
-          ((row.kind !== "bullet" && row.kind !== "project_point") ||
-            (row.parentId &&
-              catalog.get(row.parentId)?.kind === (row.kind === "bullet" ? "role" : "project")))
+          (!LINE_KINDS.includes(row.kind) ||
+            (row.parentId && catalog.get(row.parentId)?.kind === PARENT_KIND_FOR_LINE[row.kind]))
           ? [s]
           : [];
       }
@@ -579,8 +584,8 @@ export function filterCoworkSuggestions(
       case "create_library_item": {
         if (s.item.kind === "contact") return [];
         const parent = s.item.parentId ? catalog.get(s.item.parentId) : undefined;
-        if (s.item.kind === "bullet" || s.item.kind === "project_point")
-          return parent?.kind === (s.item.kind === "bullet" ? "role" : "project") ? [s] : [];
+        if (LINE_KINDS.includes(s.item.kind))
+          return parent?.kind === PARENT_KIND_FOR_LINE[s.item.kind] ? [s] : [];
         return s.item.parentId ? [] : [s];
       }
       case "save_to_library": {
@@ -593,7 +598,7 @@ export function filterCoworkSuggestions(
           if (
             !stamped ||
             !item ||
-            row.kind !== (target.target.section === "experience" ? "bullet" : "project_point") ||
+            row.kind !== lineKindForSection(target.target.section) ||
             row.parentId !== item.libraryId ||
             getItemLines(item)[stamped.bulletIndex]?.ref !== row.id
           )
@@ -627,7 +632,7 @@ export function filterCoworkSuggestions(
           const row = catalog.get(s.libraryId);
           if (
             !row ||
-            row.kind !== (s.section === "experience" ? "bullet" : "project_point") ||
+            row.kind !== lineKindForSection(s.section) ||
             !item.libraryId ||
             row.parentId !== item.libraryId ||
             getItemLines(item).some((line) => line.ref === s.libraryId)

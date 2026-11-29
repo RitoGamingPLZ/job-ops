@@ -1270,6 +1270,15 @@ describe("base resume mode", () => {
     );
     expect(mocks.save).not.toHaveBeenCalled();
   });
+  it("links the base resume to the candidate library from the toolbar", async () => {
+    mocks.sync.mockResolvedValue({ created: 3, skipped: 1, linked: 0 });
+    mount(true);
+    await screen.findByRole("heading", { name: "Base resume" });
+    fireEvent.click(screen.getByRole("button", { name: "Link to library" }));
+    await waitFor(() => expect(mocks.sync).toHaveBeenCalledOnce());
+    expect(mocks.link).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.library).toHaveBeenCalledTimes(2));
+  });
   it("invalidates cached base document and status after saving", async () => {
     const queryClient = new QueryClient();
     const keys = [queryKeys.designResume.current(), queryKeys.designResume.status()];

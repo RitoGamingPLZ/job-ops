@@ -1,4 +1,10 @@
-import { changedLibraryFields, getItemLines, KIND_SECTION } from "./resume-links";
+import { splitDescription } from "./resume-bullets";
+import {
+  changedLibraryFields,
+  getItemLines,
+  KIND_SECTION,
+  lineKindForSection,
+} from "./resume-links";
 import type {
   ExperienceBullet,
   ExperienceBulletInput,
@@ -35,7 +41,7 @@ export function librarySaveInput(
       !line ||
       line.ref !== before.id ||
       before.parentId !== item.libraryId ||
-      before.kind !== (t.section === "experience" ? "bullet" : "project_point")
+      before.kind !== lineKindForSection(t.section)
     ) {
       return { code: "INVALID_TARGET" };
     }
@@ -79,7 +85,10 @@ export function librarySaveInput(
           item[key] === "—" &&
           !String(before.data?.[key] ?? "").trim()
             ? (before.data?.[key] ?? "")
-            : item[key],
+            : key === "description" && target.section === "education"
+              ? // The points are saved as their own library lines.
+                splitDescription(String(item.description ?? "")).introHtml
+              : item[key],
         ]),
       ),
     };
