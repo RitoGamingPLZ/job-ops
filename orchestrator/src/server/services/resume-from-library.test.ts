@@ -932,6 +932,17 @@ describe("generateResumeFromLibrary", () => {
       { text: "Rewritten older duty", ref: "other" },
     ]);
   });
+  it("holds the model to five duties for a role", async () => {
+    const many = Array.from({ length: 8 }, (_, index) =>
+      item(`many-${index}`, "bullet", `Extra duty ${index}`, { parentId: "role" }),
+    );
+    selection.experience = [
+      { id: "role", intro: null, lines: many.map(({ id }) => ({ id, text: null })) },
+    ];
+    const result = await generateResumeFromLibrary(base, createJob(), [...library, ...many]);
+    const lines = getItemLines(result.sections.experience.items[0]);
+    expect(lines.map((line) => line.ref)).toEqual(many.slice(0, 5).map(({ id }) => id));
+  });
   it("falls back for invalid project points without treating an explicit empty array as invalid", async () => {
     selection.projects[0].lines = [{ id: "duty", text: "Wrong parent" }];
     const result = await generateResumeFromLibrary(base, createJob(), library);
