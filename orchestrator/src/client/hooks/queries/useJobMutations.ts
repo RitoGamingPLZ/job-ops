@@ -148,6 +148,16 @@ export function useRegenerateJobResumeMutation() {
   });
 }
 
+export function useResetResumesToBaseMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.resetResumesToBase(),
+    onSuccess: async () => {
+      await invalidateJobData(queryClient);
+    },
+  });
+}
+
 export function useGenerateMissingResumesMutation() {
   const queryClient = useQueryClient();
   return useMutation({

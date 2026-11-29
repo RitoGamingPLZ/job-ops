@@ -1,7 +1,7 @@
 import { getRequestContext, runWithRequestContext } from "@infra/request-context";
 import { isDemoMode } from "@server/config/demo";
 import { generateFinalPdf, processJob } from "@server/pipeline/index";
-import { getJobResume } from "@server/repositories/job-resumes";
+import { deleteJobResume, getJobResume, listResumes } from "@server/repositories/job-resumes";
 import * as jobsRepo from "@server/repositories/jobs";
 import { simulateProcessJob } from "@server/services/demo-simulator";
 import { regenerateJobResume } from "@server/services/job-resume";
@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   generateMissingResumesInBackground,
   regenerateJobResumeInBackground,
+  resetResumesToBaseInBackground,
   targetJobInBackground,
 } from "./actions";
 
@@ -18,7 +19,11 @@ vi.mock("@server/pipeline/index", () => ({
   processJob: vi.fn(),
   generateFinalPdf: vi.fn(),
 }));
-vi.mock("@server/repositories/job-resumes", () => ({ getJobResume: vi.fn() }));
+vi.mock("@server/repositories/job-resumes", () => ({
+  getJobResume: vi.fn(),
+  deleteJobResume: vi.fn(),
+  listResumes: vi.fn(),
+}));
 vi.mock("@server/repositories/jobs", () => ({
   getAllJobs: vi.fn(),
   getJobById: vi.fn(),
@@ -71,6 +76,42 @@ beforeEach(() => {
   vi.mocked(jobsRepo.updateJob).mockImplementation(async (id, update) => targeted(id, update));
 });
 describe("resume background actions", () => {
+  it("resets every eligible resume to base and regenerates the targeted ones", async () => {
+    const jobs = [
+      targeted("ready"),
+      targeted("applied", { status: "applied" }),
+      targeted("in-progress", { status: "in_progress" }),
+      targeted("uploaded", { pdfSource: "uploaded" }),
+      targeted("busy", { pdfRegenerating: true }),
+      targeted("old", { status: "discovered", readyAt: null }),
+    ];
+    vi.mocked(listResumes).mockResolvedValue(jobs.map((job) => ({ jobId: job.id }) as never));
+    vi.mocked(jobsRepo.getJobById).mockImplementation(
+      async (id) => jobs.find((job) => job.id === id) ?? null,
+    );
+    // Once their resume is deleted, the regenerate pass finds the ready job without one.
+    const deleted = new Set<string>();
+    vi.mocked(deleteJobResume).mockImplementation(async (id) => {
+      deleted.add(id);
+    });
+    vi.mocked(getJobResume).mockImplementation(async (id) =>
+      deleted.has(id)
+        ? null
+        : { exists: true, revision: 1, updatedAt: "now", document: {} as never },
+    );
+    vi.mocked(jobsRepo.getAllJobs).mockResolvedValue([jobs[0]]);
+
+    expect(await resetResumesToBaseInBackground()).toEqual({
+      reset: 2,
+      kept: 4,
+      jobIds: ["ready"],
+      alreadyRunning: false,
+    });
+    expect(vi.mocked(deleteJobResume).mock.calls.map(([id]) => id)).toEqual(["ready", "old"]);
+    await tick();
+    await tick();
+    expect(vi.mocked(processJob).mock.calls.map(([id]) => id)).toEqual(["ready"]);
+  });
   it("selects missing, stale and absent documents while excluding ineligible jobs", async () => {
     const jobs = [
       targeted("missing", { pdfPath: null }),

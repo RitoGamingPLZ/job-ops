@@ -11,7 +11,7 @@ import { logger } from "@infra/logger";
 import { runWithRequestContext } from "@infra/request-context";
 import { isDemoMode } from "@server/config/demo";
 import { generateFinalPdf, processJob } from "@server/pipeline/index";
-import { getJobResume } from "@server/repositories/job-resumes";
+import { deleteJobResume, getJobResume, listResumes } from "@server/repositories/job-resumes";
 import * as jobsRepo from "@server/repositories/jobs";
 import { simulateProcessJob, simulateRescoreJob } from "@server/services/demo-simulator";
 import { regenerateJobResume } from "@server/services/job-resume";
@@ -240,6 +240,42 @@ export async function regenerateJobResumeInBackground(
     }).catch((error) => logger.error("Failed to restore regenerated job", { jobId, error }));
   });
   return response;
+}
+
+// A submitted application keeps the resume it was sent with.
+const KEPT_RESUME_STATUSES: ReadonlySet<JobStatus> = new Set(["applied", "in_progress"]);
+
+/**
+ * Discard every job's saved resume so each is rebuilt from the current base resume: targeted jobs
+ * are regenerated in the background, the others rebuild when opened. Submitted applications,
+ * uploaded PDFs and jobs that are being generated are left alone.
+ */
+export async function resetResumesToBaseInBackground(
+  options?: JobActionExecutionOptions,
+): Promise<{ reset: number; kept: number; jobIds: string[]; alreadyRunning: boolean }> {
+  const scopeKey = getPrivateDataScope().scopeKey;
+  if (pendingResumeBatches.has(scopeKey))
+    return { reset: 0, kept: 0, jobIds: [], alreadyRunning: true };
+  let reset = 0;
+  let kept = 0;
+  for (const { jobId } of await listResumes()) {
+    const job = await jobsRepo.getJobById(jobId);
+    if (
+      !job ||
+      KEPT_RESUME_STATUSES.has(job.status) ||
+      job.status === "processing" ||
+      job.pdfRegenerating ||
+      job.pdfSource === "uploaded" ||
+      pendingRegenerations.has(`${scopeKey}:${jobId}`) ||
+      pendingTargets.has(`${scopeKey}:${jobId}`)
+    ) {
+      kept++;
+      continue;
+    }
+    await deleteJobResume(jobId);
+    reset++;
+  }
+  return { reset, kept, ...(await generateMissingResumesInBackground(options)) };
 }
 
 export async function generateMissingResumesInBackground(

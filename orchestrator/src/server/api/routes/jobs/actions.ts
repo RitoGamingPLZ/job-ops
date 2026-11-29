@@ -9,6 +9,7 @@ import {
   buildJobActionExecutionOptions,
   executeJobActionForJob,
   generateMissingResumesInBackground,
+  resetResumesToBaseInBackground,
   mapJobActionFailure,
   regenerateJobResumeInBackground,
   targetJobInBackground,
@@ -29,6 +30,24 @@ import {
 } from "./shared";
 
 export const jobsActionsRouter = Router();
+
+jobsActionsRouter.post(
+  "/actions/reset-resumes",
+  requireResumes,
+  requireJobsOrInProgress,
+  async (req: Request, res: Response) => {
+    try {
+      ok(
+        res,
+        await resetResumesToBaseInBackground({
+          requestOrigin: resolveRequestOrigin(req),
+        }),
+      );
+    } catch (error) {
+      fail(res, toJobsRouteError(error));
+    }
+  },
+);
 
 jobsActionsRouter.post(
   "/actions/generate-missing-resumes",
