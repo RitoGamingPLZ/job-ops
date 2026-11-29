@@ -1304,6 +1304,36 @@ describe("base resume mode", () => {
     // Linking reads the library as it is: it never creates library items.
     expect(mocks.sync).not.toHaveBeenCalled();
   });
+  it("resets the base resume to the library after confirmation", async () => {
+    mocks.library.mockResolvedValue({
+      items: [
+        {
+          id: "mail",
+          kind: "contact",
+          text: "me@example.com",
+          data: { type: "email", value: "me@example.com" },
+        },
+      ],
+    });
+    const full = structuredClone(defaultV5ResumeData);
+    full.basics.phone = "old phone";
+    mocks.getBase.mockResolvedValue({ resumeJson: full, revision: 3, updatedAt: null });
+    mount(true);
+    await screen.findByRole("heading", { name: "Base resume" });
+    await waitFor(() => expect(mocks.library).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Reset to library" }));
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+    fireEvent.click(screen.getByText("Reset base resume"));
+    fireEvent.click(screen.getByRole("button", { name: "Save now" }));
+    await waitFor(() =>
+      expect(mocks.saveBase).toHaveBeenCalledWith({
+        baseRevision: 3,
+        document: expect.objectContaining({
+          basics: expect.objectContaining({ email: "me@example.com", phone: "" }),
+        }),
+      }),
+    );
+  });
   it("invalidates cached base document and status after saving", async () => {
     const queryClient = new QueryClient();
     const keys = [queryKeys.designResume.current(), queryKeys.designResume.status()];
