@@ -155,7 +155,7 @@ describe("V2 domain contract", () => {
 
   it.each([
     { op: "replace_bullet", ...parent, bulletIndex: 0, text: "New" },
-    { op: "replace_bullet", ...line, section: "education", text: "New" },
+    { op: "replace_bullet", ...line, section: "skills", text: "New" },
     { op: "delete_bullet", ...line, bulletIndex: -1 },
     { op: "insert_bullet", ...parent, bulletIndex: 0.5, text: "New" },
     { op: "replace_summary", text: "New" },
@@ -518,7 +518,7 @@ describe("review regressions", () => {
       includeOnResume: true,
       item: { kind, text: "Fact", parentId },
     });
-    const child = kind === "bullet" || kind === "project_point";
+    const child = kind === "bullet" || kind === "project_point" || kind === "education_point";
     for (const parentId of [undefined, null, "", "parent"]) {
       const suggestion = makeSuggestion(parentId);
       const valid =
