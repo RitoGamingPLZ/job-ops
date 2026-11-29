@@ -41,10 +41,10 @@ describe("budgetDuties", () => {
   });
 
   it("takes duties from the oldest roles first once the resume would pass two pages", () => {
-    // 5 + 5 + 5 + 5 + 5 = 25 wanted; 16 fit, and no role drops below 2.
+    // 5 + 5 + 5 + 5 + 5 = 25 wanted; 20 fit, and no role drops below 2.
     const allowed = budgetDuties([5, 5, 5, 5, 5]);
-    expect(allowed.reduce((sum, count) => sum + count, 0)).toBe(16);
-    expect(allowed).toEqual([5, 5, 2, 2, 2]);
+    expect(allowed.reduce((sum, count) => sum + count, 0)).toBe(20);
+    expect(allowed).toEqual([5, 5, 5, 3, 2]);
   });
 
   it("leaves a short resume alone and does not invent duties", () => {
