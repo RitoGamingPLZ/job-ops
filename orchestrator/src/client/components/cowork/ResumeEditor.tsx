@@ -243,6 +243,8 @@ type Props = {
   onAskAi?: (ref: ResumeFocusRef) => void;
   /** Job resumes take contacts from library ticks: hide empty contact fields. */
   contactsFromLibrary?: boolean;
+  /** The base resume's headline and summary: a job resume's own wording is tinted like a reworded line. */
+  baseText?: { headline: string; summary: string };
 };
 export function ResumeEditor({
   document: sourceDocument,
@@ -257,6 +259,7 @@ export function ResumeEditor({
   onSaveLineToLibrary,
   onSaveEntryToLibrary,
   contactsFromLibrary = false,
+  baseText,
 }: Props) {
   // Positions nested under an employer have no row of their own; show each as an entry so every
   // duty can be edited. The flattened document is what gets saved with the next edit.
@@ -627,6 +630,18 @@ export function ResumeEditor({
           "data-library-changed": "",
         }
       : { title: label };
+  }
+  /** Title and tooltip for the headline or summary when this resume words it differently from the base. */
+  function baseChange(kind: "headline" | "summary", current: string) {
+    if (!baseText) return {};
+    const plain = (value: string) => htmlToPlainText(value).replace(/\s+/g, " ").trim();
+    const base = baseText[kind];
+    return plain(current) === plain(base)
+      ? {}
+      : {
+          "data-library-changed": "",
+          title: `Base resume: ${plain(base) || "(empty)"}`,
+        };
   }
   function lineAppearance(line: ResumeLine) {
     const original = library.find((item) => item.id === line.ref);
@@ -1143,6 +1158,7 @@ export function ResumeEditor({
               </h2>
               {sectionTools("summary")}
               <div
+                {...baseChange("summary", document.summary.content)}
                 ref={(element) => {
                   element?.toggleAttribute("inert", Boolean(disabled));
                 }}
@@ -2045,6 +2061,7 @@ export function ResumeEditor({
               <div className="resume-row">
                 <Input
                   aria-label="Headline"
+                  {...baseChange("headline", document.basics.headline)}
                   className="resume-headline"
                   value={document.basics.headline}
                   onChange={(e) =>

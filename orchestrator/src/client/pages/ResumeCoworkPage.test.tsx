@@ -1539,7 +1539,7 @@ describe("explicit resume opening", () => {
       expect(mocks.getJob).toHaveBeenCalledWith("job");
       expect(mocks.library).toHaveBeenCalled();
       expect(mocks.getResume).toHaveBeenCalledWith("job");
-      expect(mocks.getBase).not.toHaveBeenCalled();
+      expect(mocks.saveBase).not.toHaveBeenCalled(); // the base is only read, for the headline and summary comparison
       expect(mocks.pdf).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
       await waitFor(() => expect(mocks.downloadPdf).toHaveBeenCalledWith("job", "resume.pdf"));
@@ -1683,7 +1683,7 @@ describe("explicit resume opening", () => {
       expect(mocks.pdf).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "Edit" }));
       expect(screen.getByLabelText("Headline")).toHaveValue("Saved tailored");
-      expect(mocks.getBase).not.toHaveBeenCalled();
+      expect(mocks.saveBase).not.toHaveBeenCalled(); // the base is only read, for the headline and summary comparison
       expect(mocks.reset).not.toHaveBeenCalled();
     },
   );
