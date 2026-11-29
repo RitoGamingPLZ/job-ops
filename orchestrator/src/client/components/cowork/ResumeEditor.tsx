@@ -2082,7 +2082,9 @@ export function ResumeEditor({
                     type={field === "phone" ? "tel" : field === "email" ? "email" : "text"}
                     className={field === "email" ? "resume-contact-link" : undefined}
                     value={document.basics[field] ?? ""}
-                    placeholder={field === "location" ? "Location" : undefined}
+                    placeholder={
+                      field === "location" ? "Location" : field === "phone" ? "Phone" : "Email"
+                    }
                     onChange={(event) =>
                       change((next) => {
                         next.basics[field] = event.target.value;

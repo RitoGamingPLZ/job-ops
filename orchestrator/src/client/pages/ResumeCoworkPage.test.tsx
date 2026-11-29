@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultV5ResumeData } from "../../server/services/resume-document/schema/v5";
 import { queryKeys } from "@/client/lib/queryKeys";
 
 const mocks = vi.hoisted(() => ({
@@ -1270,14 +1271,38 @@ describe("base resume mode", () => {
     );
     expect(mocks.save).not.toHaveBeenCalled();
   });
-  it("links the base resume to the candidate library from the toolbar", async () => {
-    mocks.sync.mockResolvedValue({ created: 3, skipped: 1, linked: 0 });
+  it("links the base resume to the library, filling an empty header", async () => {
+    mocks.library.mockResolvedValue({
+      items: [
+        {
+          id: "mail",
+          kind: "contact",
+          text: "me@example.com",
+          data: { type: "email", value: "me@example.com" },
+        },
+        { id: "tel", kind: "contact", text: "555", data: { type: "phone", value: "555" } },
+      ],
+    });
+    mocks.getBase.mockResolvedValue({
+      resumeJson: structuredClone(defaultV5ResumeData),
+      revision: 3,
+      updatedAt: null,
+    });
     mount(true);
     await screen.findByRole("heading", { name: "Base resume" });
+    await waitFor(() => expect(mocks.library).toHaveBeenCalled());
     fireEvent.click(screen.getByRole("button", { name: "Link to library" }));
-    await waitFor(() => expect(mocks.sync).toHaveBeenCalledOnce());
-    expect(mocks.link).not.toHaveBeenCalled();
-    await waitFor(() => expect(mocks.library).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "Save now" }));
+    await waitFor(() =>
+      expect(mocks.saveBase).toHaveBeenCalledWith({
+        baseRevision: 3,
+        document: expect.objectContaining({
+          basics: expect.objectContaining({ email: "me@example.com", phone: "555" }),
+        }),
+      }),
+    );
+    // Linking reads the library as it is: it never creates library items.
+    expect(mocks.sync).not.toHaveBeenCalled();
   });
   it("invalidates cached base document and status after saving", async () => {
     const queryClient = new QueryClient();

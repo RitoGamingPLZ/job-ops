@@ -11,7 +11,7 @@ import {
   updateDesignResume,
   warmPdfRenderer,
 } from "@client/api/settings-profile";
-import { getItemLines, isOnResume, setItemLines } from "@shared/resume-links";
+import { getItemLines, isOnResume, refreshFromLibrary, setItemLines } from "@shared/resume-links";
 import type {
   DesignResumeDocument,
   EntrySection,
@@ -503,26 +503,21 @@ function CoworkWorkspace({
       coworkError(failure);
     }
   }
-  /** Read the saved base resume into the candidate library, adding what it has that the library lacks. */
-  async function linkBaseToLibrary() {
-    if (syncing.current || busy) return;
-    syncing.current = true;
-    setBusy(true);
-    try {
-      if (!(await flush())) throw new Error("Save your resume before linking the library.");
-      const result = await api.syncCandidateLibrary();
-      setLibrary((await api.listCandidateLibrary()).items);
-      toast.success(
-        result.created
-          ? `Added ${result.created} new library item${result.created === 1 ? "" : "s"} from the base resume`
-          : "The candidate library already has everything on the base resume",
-      );
-    } catch (failure) {
-      coworkError(failure);
-    } finally {
-      syncing.current = false;
-      if (mounted.current) setBusy(false);
+  /**
+   * Rebuild the base resume from the library: lines are linked to their existing library points
+   * (nothing new is created in the library), and what the library has that the base lacks is
+   * added. Undo reverses it.
+   */
+  function refreshBaseFromLibrary() {
+    const current = latest.current?.document;
+    if (!current || busy) return;
+    const { doc, added, updated } = refreshFromLibrary(current, library);
+    if (!added && !updated) {
+      toast.success("The base resume is already linked to the candidate library");
+      return;
     }
+    edit(doc);
+    toast.success(`Linked to the library: ${added} added, ${updated} updated. Undo reverses it.`);
   }
   async function syncLibrary(thisResumeOnly = false) {
     if (syncing.current || busy) throw new Error("A resume action is already running.");
@@ -1188,8 +1183,8 @@ function CoworkWorkspace({
             size="sm"
             variant="outline"
             disabled={busy}
-            title="Add every role, duty, project, skill and education on the base resume to the candidate library"
-            onClick={() => void linkBaseToLibrary()}
+            title="Rebuild the base resume from the candidate library: link each line to its existing library point, fill contacts, add missing roles, projects, skills and education"
+            onClick={refreshBaseFromLibrary}
           >
             Link to library
           </Button>

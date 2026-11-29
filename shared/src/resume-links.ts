@@ -804,6 +804,59 @@ export function includeLibraryItem(
 }
 
 /**
+ * Brings a resume up to date with the library: links what has no link yet, restores every linked
+ * line and entry to its library text, adds the contacts that fill an empty slot, and adds the
+ * library roles, projects, skills, education, awards and certifications the resume lacks (each
+ * with its points). Nothing is removed. Used to refresh the base resume from the library.
+ */
+export function refreshFromLibrary(
+  document: ResumeDoc,
+  library: ExperienceBullet[],
+): { doc: ResumeDoc; added: number; updated: number } {
+  let next = stampLibraryRefs(document, library).doc;
+  let updated = 0;
+  next = mapItems(next, (item) => {
+    let out = item;
+    if (out.libraryId) {
+      const reset = resetEntryFields(out, library);
+      if (!equal(reset, out)) {
+        out = reset;
+        updated++;
+      }
+    }
+    const lines = getItemLines(out);
+    const fresh = lines.map((line) => {
+      const source = line.ref ? library.find((row) => row.id === line.ref) : undefined;
+      return source && source.text !== line.text ? { ...line, text: source.text } : line;
+    });
+    if (fresh.some((line, index) => line !== lines[index])) {
+      updated += fresh.filter((line, index) => line !== lines[index]).length;
+      out = setItemLines(out, fresh);
+    }
+    return out;
+  });
+  let added = 0;
+  for (const item of library) {
+    if (item.kind === "contact") {
+      const type = string(item.data?.type);
+      const single = ["email", "phone", "location", "website"].includes(type);
+      const taken = single
+        ? type === "website"
+          ? Boolean(next.basics.website?.url)
+          : Boolean(next.basics[type as "email" | "phone" | "location"])
+        : false;
+      if (isContactOnResume(next, item) || taken) continue;
+      next = setContactOnResume(next, item, true);
+      added++;
+    } else if (KIND_SECTION[item.kind] && !isOnResume(next, item.id)) {
+      next = addToResume(next, item.id, library);
+      added++;
+    }
+  }
+  return { doc: next, added, updated };
+}
+
+/**
  * Employers with several positions keep the extra positions in `item.roles`, which the editor does
  * not show, so their duties could be neither read nor edited there. Give every position its own
  * experience entry (the shape generated resumes already use), keeping each one's own library
