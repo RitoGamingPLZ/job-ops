@@ -68,6 +68,17 @@ describe("pickLines", () => {
     ]);
   });
 
+  it("can list the kept lines best match first", () => {
+    expect(
+      pickLines(lines, "Optimised SQL queries for React dashboards", 3, true).map((l) => l.text),
+    ).toEqual(["Optimised SQL queries", "Built React dashboards", "Wrote docs"]);
+    // Even a short list is ranked.
+    expect(pickLines(lines.slice(0, 2), "React", 5, true).map((l) => l.text)).toEqual([
+      "Built React dashboards",
+      "Wrote docs",
+    ]);
+  });
+
   it("returns everything when there are few enough lines", () => {
     expect(pickLines(lines, "", 10)).toHaveLength(5);
   });

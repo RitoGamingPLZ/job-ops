@@ -80,20 +80,19 @@ export function pickLines<T extends { text: string }>(
   lines: readonly T[],
   jobDescription: string,
   cap: number,
+  /** List the kept lines best match first instead of in their original order. */
+  byRelevance = false,
 ): T[] {
-  if (lines.length <= cap) return [...lines];
+  if (lines.length <= cap && !byRelevance) return [...lines];
   const terms = new Set(words(jobDescription));
   const scored = lines.map((line, index) => ({
     line,
     index,
     score: words(line.text).filter((word) => terms.has(word)).length,
   }));
-  const keep = new Set(
-    [...scored]
-      .sort((a, b) => b.score - a.score || a.index - b.index)
-      .slice(0, cap)
-      .map(({ index }) => index),
-  );
+  const best = [...scored].sort((a, b) => b.score - a.score || a.index - b.index).slice(0, cap);
+  if (byRelevance) return best.map(({ line }) => line);
+  const keep = new Set(best.map(({ index }) => index));
   return scored.filter(({ index }) => keep.has(index)).map(({ line }) => line);
 }
 

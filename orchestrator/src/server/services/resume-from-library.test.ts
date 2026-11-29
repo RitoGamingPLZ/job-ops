@@ -932,6 +932,31 @@ describe("generateResumeFromLibrary", () => {
       { text: "Rewritten older duty", ref: "other" },
     ]);
   });
+  it("ranks roles by the order the model gives, not by date", async () => {
+    const roles = [
+      item("new", "role", "Newest", { data: { company: "A", period: "2023 – Present" } }),
+      item("mid", "role", "Middle", { data: { company: "B", period: "2018 – 2022" } }),
+      item("old", "role", "Oldest", { data: { company: "C", period: "2010 – 2015" } }),
+    ];
+    const duties = roles.map((role) =>
+      item(`${role.id}-duty`, "bullet", `Did ${role.text}`, { parentId: role.id }),
+    );
+    const parent = (id: string) => ({
+      id,
+      intro: null,
+      lines: [{ id: `${id}-duty`, text: null }],
+    });
+    // The model finds the oldest role the most relevant, then the newest, then the middle one.
+    selection.experience = [parent("old"), parent("new"), parent("mid")];
+
+    const result = await generateResumeFromLibrary(base, createJob(), [...roles, ...duties]);
+
+    expect(result.sections.experience.items.map((entry) => entry.libraryId)).toEqual([
+      "old",
+      "new",
+      "mid",
+    ]);
+  });
   it("holds the model to five duties for a role", async () => {
     const many = Array.from({ length: 8 }, (_, index) =>
       item(`many-${index}`, "bullet", `Extra duty ${index}`, { parentId: "role" }),
