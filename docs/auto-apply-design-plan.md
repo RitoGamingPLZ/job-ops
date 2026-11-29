@@ -18,17 +18,17 @@ After a user reviews a job (tailored resume ready, status `ready`), they click *
 
 ## Decisions
 
-| Decision                   | Choice                                                                                                       | Why                                                                                                                                                                                                                                                               |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Recipe key                 | ATS **platform** recipe plus per-**form** recipe, not careers-site host                                      | Thousands of companies share one Greenhouse form layout; questions vary per posting. A host key would relearn the same platform thousands of times and still miss per-job questions.                                                                            |
-| Recipe shape               | Steps with guards and conditional fields, not a linear script                                                | Forms show and hide fields based on earlier answers (sponsorship → visa type). A linear script breaks on the first branch it has not seen.                                                                                                                       |
-| Values in recipes          | Never. Recipes map a field to a **source** (`profile.basics.email`, an answer key, a document)                | Recipes are global and cross-tenant. Any value in them leaks one user's data to everyone.                                                                                                                                                                       |
-| What the LLM sees          | The form's accessibility snapshot and the **names** of available sources, not their values                   | The model only needs to map labels to sources. The container substitutes values. Free-text answers are the exception and go through Ghostwriter with the minimum job/profile fields (AGENTS.md LLM payload rules).                                               |
-| Submit                     | Review before Submit whenever the run learned or patched the recipe; trusted-only runs submit directly       | Submitting cannot be undone. A learned or patched step is unproven, and model-written answers about salary, EEO or work authorization must not go out unseen. A run fully covered by the trusted recipe has already been proven by earlier reviewed submissions. |
-| Missing info               | `needs_input`, not `failed`; answers saved to a per-user answer bank                                         | It is a normal, recoverable state. The same questions (sponsorship, notice period, salary expectation) recur on almost every form.                                                                                                                              |
-| CAPTCHA / login / MFA      | Detect and hand off (`needs_user_action`), never solve                                                      | Out of scope by policy, and against most ATS terms. The extension path below covers these sites with the user's own browser.                                                                                                                                    |
-| Applied status             | Mark `applied` only on a verified confirmation page or confirmation email                                    | A clicked Submit is not a received application. Ambiguous outcomes become `submitted_unverified` and are reconciled by the Gmail sync.                                                                                                                          |
-| Server browser vs extension | Server container is the primary path; a browser-extension filler using the same recipes is a planned second executor | The extension runs in the user's own session (their cookies, CAPTCHA solved by them, they click Submit), which removes the hardest server-side problems. Both executors read and patch the same recipes. |
+| Decision                    | Choice                                                                                                               | Why                                                                                                                                                                                                                                                              |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Recipe key                  | ATS **platform** recipe plus per-**form** recipe, not careers-site host                                              | Thousands of companies share one Greenhouse form layout; questions vary per posting. A host key would relearn the same platform thousands of times and still miss per-job questions.                                                                             |
+| Recipe shape                | Steps with guards and conditional fields, not a linear script                                                        | Forms show and hide fields based on earlier answers (sponsorship → visa type). A linear script breaks on the first branch it has not seen.                                                                                                                       |
+| Values in recipes           | Never. Recipes map a field to a **source** (`profile.basics.email`, an answer key, a document)                       | Recipes are global and cross-tenant. Any value in them leaks one user's data to everyone.                                                                                                                                                                        |
+| What the LLM sees           | The form's accessibility snapshot and the **names** of available sources, not their values                           | The model only needs to map labels to sources. The container substitutes values. Free-text answers are the exception and go through Ghostwriter with the minimum job/profile fields (AGENTS.md LLM payload rules).                                               |
+| Submit                      | Review before Submit whenever the run learned or patched the recipe; trusted-only runs submit directly               | Submitting cannot be undone. A learned or patched step is unproven, and model-written answers about salary, EEO or work authorization must not go out unseen. A run fully covered by the trusted recipe has already been proven by earlier reviewed submissions. |
+| Missing info                | `needs_input`, not `failed`; answers saved to a per-user answer bank                                                 | It is a normal, recoverable state. The same questions (sponsorship, notice period, salary expectation) recur on almost every form.                                                                                                                               |
+| CAPTCHA / login / MFA       | Detect and hand off (`needs_user_action`), never solve                                                               | Out of scope by policy, and against most ATS terms. The extension path below covers these sites with the user's own browser.                                                                                                                                     |
+| Applied status              | Mark `applied` only on a verified confirmation page or confirmation email                                            | A clicked Submit is not a received application. Ambiguous outcomes become `submitted_unverified` and are reconciled by the Gmail sync.                                                                                                                           |
+| Server browser vs extension | Server container is the primary path; a browser-extension filler using the same recipes is a planned second executor | The extension runs in the user's own session (their cookies, CAPTCHA solved by them, they click Submit), which removes the hardest server-side problems. Both executors read and patch the same recipes.                                                         |
 
 ## Architecture
 
@@ -80,14 +80,14 @@ The approve step deliberately starts a fresh browser run instead of keeping a br
 
 Fix or isolate these before apply work rides on the coordinator.
 
-| Area | Current behavior | Required for apply |
-| ---- | ---------------- | ------------------ |
-| Lease reclaim | An expired lease returns a task to `pending` and dispatches it again, up to 3 attempts (`cloudflare/src/scrape-coordinator.ts:868`, local `dispatchCareersTasks` in `orchestrator/src/server/services/scrape-coordinator/careers.ts`). | Apply tasks persist a `submit_started_at` checkpoint before clicking Submit. A reclaimed task past the checkpoint settles as `submitted_unverified` and is never redispatched. Fill-only tasks may retry. |
-| Browser policy | The crawler browser allows GET only, strips `Set-Cookie`, and refuses cross-host navigation (`watchlist/careers-site/fetch.ts:461`, `:471`, `:483`). Correct for crawling. | A separate `apply-browser.ts`: POST and cookies allowed inside one per-attempt context; navigation limited to the posting host plus an ATS allowlist; file uploads from a server-supplied path only; downloads off; the same DNS-pinned public-address check for every request. The crawler policy stays unchanged. |
-| Container selection | The entrypoint is chosen by the first request after a cold start (`scrape-coordinator.ts:1315`). Safe today because each workload has its own instance name. | An `APPLY_WORKER_ENTRYPOINT`, instance names `apply-0..N` (pool size from a var), never shared with `careers-site`. The apply bundle holds no database, like the careers worker. |
-| Duplicate queues | Cloudflare DO and local SQLite queues reimplement dispatch and have drifted (blocked-scan cooldown: none at `scrape-coordinator.ts:318`, 6 h at `careers.ts:89`). | Extract task-kind policy (cooldowns, concurrency, retry rule, dependency) into one shared module both queues call before adding the apply kind. |
-| Dependency column | The crawl→scan dependency is stored in `scrape_tasks.title` (`scrape-coordinator.ts:419`, `:923`). | Add a `depends_on` column (the local queue already has `careersDependency`). Apply-submit depends on its fill task. |
-| Status accuracy | A failed crawl settles `completed` with `{kind:"failed"}` (`scrape-coordinator.ts:1132`). | Apply outcomes settle with their real terminal status; attempt status lives in `application_attempts`, not in task payloads. |
+| Area                | Current behavior                                                                                                                                                                                                                       | Required for apply                                                                                                                                                                                                                                                                                                  |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lease reclaim       | An expired lease returns a task to `pending` and dispatches it again, up to 3 attempts (`cloudflare/src/scrape-coordinator.ts:868`, local `dispatchCareersTasks` in `orchestrator/src/server/services/scrape-coordinator/careers.ts`). | Apply tasks persist a `submit_started_at` checkpoint before clicking Submit. A reclaimed task past the checkpoint settles as `submitted_unverified` and is never redispatched. Fill-only tasks may retry.                                                                                                           |
+| Browser policy      | The crawler browser allows GET only, strips `Set-Cookie`, and refuses cross-host navigation (`watchlist/careers-site/fetch.ts:461`, `:471`, `:483`). Correct for crawling.                                                             | A separate `apply-browser.ts`: POST and cookies allowed inside one per-attempt context; navigation limited to the posting host plus an ATS allowlist; file uploads from a server-supplied path only; downloads off; the same DNS-pinned public-address check for every request. The crawler policy stays unchanged. |
+| Container selection | The entrypoint is chosen by the first request after a cold start (`scrape-coordinator.ts:1315`). Safe today because each workload has its own instance name.                                                                           | An `APPLY_WORKER_ENTRYPOINT`, instance names `apply-0..N` (pool size from a var), never shared with `careers-site`. The apply bundle holds no database, like the careers worker.                                                                                                                                    |
+| Duplicate queues    | Cloudflare DO and local SQLite queues reimplement dispatch and have drifted (blocked-scan cooldown: none at `scrape-coordinator.ts:318`, 6 h at `careers.ts:89`).                                                                      | Extract task-kind policy (cooldowns, concurrency, retry rule, dependency) into one shared module both queues call before adding the apply kind.                                                                                                                                                                     |
+| Dependency column   | The crawl→scan dependency is stored in `scrape_tasks.title` (`scrape-coordinator.ts:419`, `:923`).                                                                                                                                     | Add a `depends_on` column (the local queue already has `careersDependency`). Apply-submit depends on its fill task.                                                                                                                                                                                                 |
+| Status accuracy     | A failed crawl settles `completed` with `{kind:"failed"}` (`scrape-coordinator.ts:1132`).                                                                                                                                              | Apply outcomes settle with their real terminal status; attempt status lives in `application_attempts`, not in task payloads.                                                                                                                                                                                        |
 
 ## Recipe contract
 
@@ -97,12 +97,12 @@ type ApplyPlatform = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "gen
 /** Shared, cross-tenant. Holds structure and field meanings only, never values. */
 interface ApplyRecipe {
   id: string;
-  version: number;                     // bumps on every promotion
+  version: number; // bumps on every promotion
   platform: ApplyPlatform;
   scope:
-    | { kind: "platform" }             // navigation, upload widget, submit, success for the ATS
+    | { kind: "platform" } // navigation, upload widget, submit, success for the ATS
     | { kind: "form"; host: string; formFingerprint: string };
-  entry?: { applyLink?: Locator; urlTemplate?: string };  // posting → form
+  entry?: { applyLink?: Locator; urlTemplate?: string }; // posting → form
   steps: ApplyStep[];
   success: { urlPattern?: string; text?: string; selector?: string };
   stats: RuleStats;
@@ -116,31 +116,45 @@ interface ApplyStep {
 }
 
 interface FieldRule {
-  key: string;                          // hash(normalized label + control type + name attribute)
-  label: string;                        // as shown, for review UI and drift matching
+  key: string; // hash(normalized label + control type + name attribute)
+  label: string; // as shown, for review UI and drift matching
   locator: Locator;
-  control: "text" | "email" | "tel" | "url" | "textarea" | "select" | "combobox"
-         | "radio" | "checkbox" | "file" | "date";
+  control:
+    | "text"
+    | "email"
+    | "tel"
+    | "url"
+    | "textarea"
+    | "select"
+    | "combobox"
+    | "radio"
+    | "checkbox"
+    | "file"
+    | "date";
   required: boolean;
   source: FieldSource;
   visibleWhen?: { field: string; op: "equals" | "in" | "checked"; value?: string | string[] };
-  options?: string[];                   // observed choices, used to map answers to choices
-  alternatives?: FieldRule[];           // conflicting patches kept side by side, see Evolution
+  options?: string[]; // observed choices, used to map answers to choices
+  alternatives?: FieldRule[]; // conflicting patches kept side by side, see Evolution
   stats: RuleStats;
 }
 
 type FieldSource =
-  | { kind: "profile"; path: ProfilePath }          // e.g. "basics.email", "basics.location.city"
-  | { kind: "answer"; questionKey: string }         // per-user answer bank
+  | { kind: "profile"; path: ProfilePath } // e.g. "basics.email", "basics.location.city"
+  | { kind: "answer"; questionKey: string } // per-user answer bank
   | { kind: "document"; doc: "resume" | "coverLetter" }
-  | { kind: "generated"; prompt: GeneratedPrompt }  // Ghostwriter, always shown at approval
-  | { kind: "constant"; value: string };            // consent checkboxes only; validated non-PII
+  | { kind: "generated"; prompt: GeneratedPrompt } // Ghostwriter, always shown at approval
+  | { kind: "constant"; value: string }; // consent checkboxes only; validated non-PII
 
 type Locator = { role: string; name: string } | { css: string };
 
 interface RuleStats {
-  matched: number; succeeded: number; failed: number;
-  distinctTenants: number; lastSeenAt: string; createdBy: "learner" | "llm" | "user";
+  matched: number;
+  succeeded: number;
+  failed: number;
+  distinctTenants: number;
+  lastSeenAt: string;
+  createdBy: "learner" | "llm" | "user";
 }
 ```
 
@@ -160,7 +174,7 @@ The executor is deterministic. The LLM is a tool it calls, not the driver.
 6. **Record patches.** Every rule the planner produced or changed becomes a candidate patch with the snapshot evidence (labels, controls, options only).
 7. **At the final step,** end with `needs_input` if anything is missing, `awaiting_approval` if a review trigger fired, or continue straight to the submit sequence below for a trusted-only run.
 
-**Submit sequence.** A submit run is always a fresh browser run, for reviewed and trusted-only attempts alike: it refills with the recipe the attempt used, compares the form fingerprint with the approved one, substitutes the exact text the user approved for edited and written answers, then clicks Submit. The app server writes `submit_started_at` to `application_attempts` *before* it asks the browser to run, so the stateless container needs no callback. A confirmation page (the recipe's own guard, else the platform default) gives `confirmed`; a validation error leaves nothing sent and gives `failed`; a CAPTCHA that appears after Submit gives `needs_user_action`; anything else gives `submitted_unverified`. A dropped connection after the checkpoint is also `submitted_unverified`, never a retry, except when the browser reports it never accepted the request (still starting), which returns the attempt to review.
+**Submit sequence.** A submit run is always a fresh browser run, for reviewed and trusted-only attempts alike: it refills with the recipe the attempt used, compares the form fingerprint with the approved one, substitutes the exact text the user approved for edited and written answers, then clicks Submit. The app server writes `submit_started_at` to `application_attempts` _before_ it asks the browser to run, so the stateless container needs no callback. A confirmation page (the recipe's own guard, else the platform default) gives `confirmed`; a validation error leaves nothing sent and gives `failed`; a CAPTCHA that appears after Submit gives `needs_user_action`; anything else gives `submitted_unverified`. A dropped connection after the checkpoint is also `submitted_unverified`, never a retry, except when the browser reports it never accepted the request (still starting), which returns the attempt to review.
 
 ## Recipe evolution
 
@@ -180,13 +194,13 @@ The answer bank is also editable from Settings, seeded with the common keys (wor
 
 ## Data model
 
-| Table | Scope | Columns (main) |
-| ----- | ----- | -------------- |
-| `application_attempts` | tenant + user | `id, tenant_id, user_id, job_id, platform, apply_url, form_fingerprint, recipe_id, recipe_version, status, missing_fields_json, answers_summary_json, error_code, error_message, submit_started_at, submitted_at, confirmed_at, screenshot_key, created_at, updated_at` |
-| `application_attempt_steps` | tenant + user | `attempt_id, step_index, step_id, action, field_key, source_kind, outcome, duration_ms` (no values) |
-| `application_answers` | tenant + user | `question_key, label, control, options_json, answer, ask_every_time, updated_at` |
-| `apply_recipes` | global | `id, platform, scope_kind, host, form_fingerprint, version, recipe_json, stats_json, updated_at` (unique on platform + scope + host + fingerprint) |
-| `apply_recipe_patches` | global, tenants as opaque hashes | one row per candidate rule: `id, recipe_id, rule_key, source_hash, step_json, state (candidate/promoted/rejected), successes, failures, tenants_json, created_by_tenant, previous_recipe_json, promoted_at` (unique on recipe + rule key + source hash) |
+| Table                       | Scope                            | Columns (main)                                                                                                                                                                                                                                                          |
+| --------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `application_attempts`      | tenant + user                    | `id, tenant_id, user_id, job_id, platform, apply_url, form_fingerprint, recipe_id, recipe_version, status, missing_fields_json, answers_summary_json, error_code, error_message, submit_started_at, submitted_at, confirmed_at, screenshot_key, created_at, updated_at` |
+| `application_attempt_steps` | tenant + user                    | `attempt_id, step_index, step_id, action, field_key, source_kind, outcome, duration_ms` (no values)                                                                                                                                                                     |
+| `application_answers`       | tenant + user                    | `question_key, label, control, options_json, answer, ask_every_time, updated_at`                                                                                                                                                                                        |
+| `apply_recipes`             | global                           | `id, platform, scope_kind, host, form_fingerprint, version, recipe_json, stats_json, updated_at` (unique on platform + scope + host + fingerprint)                                                                                                                      |
+| `apply_recipe_patches`      | global, tenants as opaque hashes | one row per candidate rule: `id, recipe_id, rule_key, source_hash, step_json, state (candidate/promoted/rejected), successes, failures, tenants_json, created_by_tenant, previous_recipe_json, promoted_at` (unique on recipe + rule key + source hash)                 |
 
 Statuses: `queued → running → needs_input | needs_user_action | awaiting_approval → submitting → confirmed | submitted_unverified | failed`, plus `cancelled`. Only `confirmed` (or a reconciled `submitted_unverified`) calls `transitionStage` in `services/applicationTracking.ts` to move the job to `applied`.
 
@@ -207,16 +221,16 @@ Add tables through a Drizzle migration in `orchestrator/src/server/db/migrations
 
 Routes follow the `{ ok, data/error, meta.requestId }` contract. They require the `jobs` permission, and starting an attempt is rate limited with the other heavy actions.
 
-| Route | Purpose |
-| ----- | ------- |
-| `POST /api/apply/jobs/:jobId/attempts` | Start an attempt. 409 if one is already open for the job, 422 without a resume, 429 past 20 per 24 hours. |
-| `GET /api/apply/jobs/:jobId/attempts/latest` | Status, missing fields, answers, review reasons. The job page polls it every 2.5 seconds while a run is active. |
-| `POST /api/apply/attempts/:id/answers` | Save answers for the missing fields to the answer bank and rerun. |
-| `POST /api/apply/attempts/:id/approve` | Submit after review, with optional edits to text answers. |
-| `POST /api/apply/attempts/:id/cancel` | Cancel before the submit checkpoint. |
-| `GET /api/apply/attempts/:id/screenshot` | The filled form, for review. Never cached. |
-| `GET/PUT /api/apply/answers`, `DELETE /api/apply/answers/:questionKey` | Manage the answer bank. |
-| `POST /internal/apply/run`, `POST /internal/apply/resolve` | Container routes behind `verifyInternalScrapeSecret`. `run` fills or submits; `resolve` finds a supported form linked from a company's own posting page. |
+| Route                                                                  | Purpose                                                                                                                                                  |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/apply/jobs/:jobId/attempts`                                 | Start an attempt. 409 if one is already open for the job, 422 without a resume, 429 past 20 per 24 hours.                                                |
+| `GET /api/apply/jobs/:jobId/attempts/latest`                           | Status, missing fields, answers, review reasons. The job page polls it every 2.5 seconds while a run is active.                                          |
+| `POST /api/apply/attempts/:id/answers`                                 | Save answers for the missing fields to the answer bank and rerun.                                                                                        |
+| `POST /api/apply/attempts/:id/approve`                                 | Submit after review, with optional edits to text answers.                                                                                                |
+| `POST /api/apply/attempts/:id/cancel`                                  | Cancel before the submit checkpoint.                                                                                                                     |
+| `GET /api/apply/attempts/:id/screenshot`                               | The filled form, for review. Never cached.                                                                                                               |
+| `GET/PUT /api/apply/answers`, `DELETE /api/apply/answers/:questionKey` | Manage the answer bank.                                                                                                                                  |
+| `POST /internal/apply/run`, `POST /internal/apply/resolve`             | Container routes behind `verifyInternalScrapeSecret`. `run` fills or submits; `resolve` finds a supported form linked from a company's own posting page. |
 
 On the job page, the **Apply for me** panel shows progress while a run is active, a form for the missing answers, the review list (every answer, written answers marked and editable, a screenshot) with **Approve and submit**, and a hand-off with a link when the site needs the person. Saved answers are managed under Settings → Application Answers.
 
@@ -232,15 +246,15 @@ Extract the shared task-kind policy used by both queues, add `depends_on`, and a
 
 Phases 1 to 6 are built. What was called phase 7 was only ever a pointer to later work; it is listed under **Follow-up work** and is not part of this plan.
 
-| Phase | State | Where |
-| ----- | ----- | ----- |
-| 1. Coordinator groundwork | Done | `careers-site/task-policy.ts`, Cloudflare `depends_on` and `submit_started_at` with an in-place migration, `checkpointTask()` and the reclaim rule. |
-| 2. Apply container and browser | Done | `apply-worker` bundle and `apply-N` container instances, `apply/browser/` (network policy, per-attempt browser, Playwright page), `api/routes/internal-apply.ts`. |
-| 3. Assisted fill | Done | `apply/executor.ts`, `apply/planner.ts`, `apply/browser/extract.ts`, `application_attempts`, `application_answers`, `ApplyPanel`, Settings → Application Answers. |
-| 4. Approve and submit | Done | `services/apply/attempts.ts`: review gate, submit checkpoint, success guards, `confirmed` → `transitionStage`. |
-| 5. Recipes and sharing | Done | `repositories/apply-recipes.ts`, `apply/recipe-evolution.ts`: candidates, promotion, alternatives, decay, lifting common rules to the platform recipe. |
-| 6. Drift and conditional branches | Done | Fingerprint check at submit, `visibleWhen` learned from observed transitions, planner budget per attempt and per run. |
-| Follow-up | Outside this plan | Browser-extension executor and more platforms. See **Follow-up work**. |
+| Phase                             | State             | Where                                                                                                                                                             |
+| --------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Coordinator groundwork         | Done              | `careers-site/task-policy.ts`, Cloudflare `depends_on` and `submit_started_at` with an in-place migration, `checkpointTask()` and the reclaim rule.               |
+| 2. Apply container and browser    | Done              | `apply-worker` bundle and `apply-N` container instances, `apply/browser/` (network policy, per-attempt browser, Playwright page), `api/routes/internal-apply.ts`. |
+| 3. Assisted fill                  | Done              | `apply/executor.ts`, `apply/planner.ts`, `apply/browser/extract.ts`, `application_attempts`, `application_answers`, `ApplyPanel`, Settings → Application Answers. |
+| 4. Approve and submit             | Done              | `services/apply/attempts.ts`: review gate, submit checkpoint, success guards, `confirmed` → `transitionStage`.                                                    |
+| 5. Recipes and sharing            | Done              | `repositories/apply-recipes.ts`, `apply/recipe-evolution.ts`: candidates, promotion, alternatives, decay, lifting common rules to the platform recipe.            |
+| 6. Drift and conditional branches | Done              | Fingerprint check at submit, `visibleWhen` learned from observed transitions, planner budget per attempt and per run.                                             |
+| Follow-up                         | Outside this plan | Browser-extension executor and more platforms. See **Follow-up work**.                                                                                            |
 
 ### How it differs from the design above
 
