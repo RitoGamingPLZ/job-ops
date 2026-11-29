@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   library: vi.fn(),
   sync: vi.fn(),
+  link: vi.fn(),
   commit: vi.fn(),
   updateBullet: vi.fn(),
   createBullet: vi.fn(),
@@ -50,6 +51,7 @@ vi.mock("@client/api/cowork", () => ({
   listResumes: mocks.listResumes,
   listCandidateLibrary: mocks.library,
   syncCandidateLibrary: mocks.sync,
+  linkJobResumeToLibrary: mocks.link,
   commitLibraryEdit: mocks.commit,
   getLibraryItemUsage: async () => ({ jobIds: ["job"], frozenJobIds: [] }),
   updateExperienceBullet: mocks.updateBullet,
@@ -857,6 +859,15 @@ describe("resume co-work saving", () => {
     fireEvent.click(screen.getByText("Reset resume"));
     await waitFor(() => expect(mocks.reset).toHaveBeenCalledWith("job"));
   });
+  it("re-links this resume to the library from the toolbar and reports the result", async () => {
+    mocks.link.mockResolvedValue({ created: 2, skipped: 5, linked: 0 });
+    mount();
+    await screen.findByLabelText("Headline");
+    fireEvent.click(screen.getByRole("button", { name: "Re-link to library" }));
+    await waitFor(() => expect(mocks.link).toHaveBeenCalledWith("job"));
+    expect(mocks.sync).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.library).toHaveBeenCalledTimes(2));
+  });
   it("offers the base editor when no base resume exists", async () => {
     mocks.getResume.mockRejectedValueOnce(
       new ApiClientError("Import or create a resume first", { status: 409 }),
@@ -1243,6 +1254,7 @@ describe("base resume mode", () => {
     expect(screen.queryByText("Co-work chat")).not.toBeInTheDocument();
     expect(screen.queryByText("Job match idle")).not.toBeInTheDocument();
     expect(screen.queryByText("Reset to base")).not.toBeInTheDocument();
+    expect(screen.queryByText("Re-link to library")).not.toBeInTheDocument();
     expect(mocks.libraryProps.mock.lastCall?.[0].jobId).toBeUndefined();
     fireEvent.change(screen.getByLabelText("Headline"), {
       target: { value: "Updated base" },

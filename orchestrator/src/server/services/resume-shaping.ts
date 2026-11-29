@@ -1,4 +1,4 @@
-import { getItemLines, setItemLines } from "@shared/resume-links";
+import { flattenExperienceRoles, getItemLines, setItemLines } from "@shared/resume-links";
 import type { ResumeV5Document } from "@shared/types";
 
 /** Duties kept per role: the most recent roles get more room, older roles fewer. */
@@ -94,7 +94,7 @@ export function shapeBaseExperience(
   document: ResumeV5Document,
   jobDescription: string,
 ): ResumeV5Document {
-  const items = document.sections.experience.items;
+  const items = flattenExperienceRoles(document).sections.experience.items;
   const latest = (item: ExperienceItem) =>
     [item.period, ...(item.roles ?? []).map((role) => role.period)].join(" ");
   const ordered = sortByRecency(items, latest);

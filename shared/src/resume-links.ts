@@ -740,3 +740,39 @@ export function includeLibraryItem(
   }
   return next;
 }
+
+/**
+ * Employers with several positions keep the extra positions in `item.roles`, which the editor does
+ * not show, so their duties could be neither read nor edited there. Give every position its own
+ * experience entry (the shape generated resumes already use), keeping each one's own library
+ * links, dates and duties.
+ */
+export function flattenExperienceRoles<T extends ResumeDoc>(document: T): T {
+  type Entry = ResumeDoc["sections"]["experience"]["items"][number];
+  const items = document.sections.experience.items;
+  if (!items.some((item) => item.roles?.length)) return document;
+  const flat = items.flatMap((item): Entry[] => {
+    const roles = item.roles ?? [];
+    if (!roles.length) return [item];
+    const own = Boolean(item.position) || getItemLines(item as unknown as ResumeItem).length > 0;
+    return [
+      ...(own ? [{ ...item, roles: [] }] : []),
+      ...roles.map((role) => {
+        const { libraryId: _employerLink, bulletRefs: _employerRefs, ...employer } = item;
+        return {
+          ...employer,
+          ...role,
+          ...(role.libraryId ? { libraryId: role.libraryId } : {}),
+          roles: [],
+        } as Entry;
+      }),
+    ];
+  });
+  return {
+    ...document,
+    sections: {
+      ...document.sections,
+      experience: { ...document.sections.experience, items: flat },
+    },
+  } as T;
+}

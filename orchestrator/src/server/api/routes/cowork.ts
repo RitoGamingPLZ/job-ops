@@ -178,12 +178,22 @@ coworkRouter.get(
   "/jobs/:id/resume",
   asyncRoute(async (req, res) => {
     const job = await requireJob(String(req.params.id));
-    ok(
-      res,
-      await ensureJobResume(job.id, {
-        requestOrigin: resolveRequestOrigin(req),
-      }),
-    );
+    const resume = await ensureJobResume(job.id, {
+      requestOrigin: resolveRequestOrigin(req),
+    });
+    // Every line and entry on the resume should have a library item behind it: link what is not.
+    try {
+      const { created, linked } = libraryService.syncCandidateLibrary(undefined, undefined, {
+        onlyJobId: job.id,
+      });
+      if (created || linked) {
+        ok(res, await ensureJobResume(job.id));
+        return;
+      }
+    } catch (error) {
+      logger.warn("Could not link the resume to the candidate library", { jobId: job.id, error });
+    }
+    ok(res, resume);
   }),
 );
 coworkRouter.post(
@@ -258,6 +268,15 @@ coworkRouter.put(
         { supersedeUploadedPdf: true },
       ),
     );
+  }),
+);
+// Remap this resume's lines and entries onto the candidate library (creating missing items).
+coworkRouter.post(
+  "/jobs/:id/resume/link",
+  asyncRoute(async (req, res) => {
+    const job = await requireJob(String(req.params.id));
+    await ensureJobResume(job.id, { requestOrigin: resolveRequestOrigin(req) });
+    ok(res, libraryService.syncCandidateLibrary(undefined, undefined, { onlyJobId: job.id }));
   }),
 );
 coworkRouter.delete(

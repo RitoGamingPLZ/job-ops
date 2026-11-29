@@ -8,6 +8,7 @@ import {
   addToResume,
   applyLibraryUpdate,
   changedLibraryFields,
+  flattenExperienceRoles,
   getItemLines,
   isContactOnResume,
   isOnResume,
@@ -951,5 +952,81 @@ describe("changedLibraryFields", () => {
     expect(resetEntryFields(edited, library)).toEqual(linked);
     const picked = { ...libraryItemToResumeItem(skill), keywords: ["Go"] };
     expect(resetEntryFields({ ...picked, name: "Langs" }, library)).toEqual(picked);
+  });
+});
+
+describe("flattenExperienceRoles", () => {
+  const doc = (items: unknown[]) => {
+    const document = parseV5ResumeData(defaultV5ResumeData) as ResumeDoc;
+    document.sections.experience.items = items as never;
+    return document;
+  };
+  const employer = {
+    id: "employer",
+    hidden: false,
+    company: "Acme",
+    location: "London",
+    website: { url: "", label: "" },
+    position: "",
+    period: "",
+    description: "",
+    libraryId: "employer-link",
+    bulletRefs: [],
+  };
+
+  it("gives every nested position its own entry with its own duties and links", () => {
+    const flat = flattenExperienceRoles(
+      doc([
+        {
+          ...employer,
+          roles: [
+            {
+              id: "senior",
+              position: "Senior Engineer",
+              period: "2022 – Present",
+              description: "<ul><li>Led the platform</li></ul>",
+              bulletRefs: ["lead"],
+              libraryId: "senior-link",
+            },
+            {
+              id: "junior",
+              position: "Engineer",
+              period: "2019 – 2022",
+              description: "<ul><li>Built the API</li><li>Fixed bugs</li></ul>",
+            },
+          ],
+        },
+      ]),
+    ).sections.experience.items;
+
+    expect(flat.map((item) => item.id)).toEqual(["senior", "junior"]);
+    expect(flat.map((item) => item.company)).toEqual(["Acme", "Acme"]);
+    expect(flat.map((item) => item.roles)).toEqual([[], []]);
+    expect(getItemLines(flat[0] as never)).toEqual([{ text: "Led the platform", ref: "lead" }]);
+    expect(getItemLines(flat[1] as never).map((line) => line.text)).toEqual([
+      "Built the API",
+      "Fixed bugs",
+    ]);
+    // The employer's own link never leaks onto a position that has none.
+    expect(flat[0].libraryId).toBe("senior-link");
+    expect(flat[1].libraryId).toBeUndefined();
+  });
+
+  it("keeps an employer that has its own position and leaves flat resumes untouched", () => {
+    const withOwn = doc([
+      {
+        ...employer,
+        position: "Director",
+        period: "2024 – Present",
+        description: "<ul><li>Runs it</li></ul>",
+        roles: [{ id: "earlier", position: "Manager", period: "2020 – 2024", description: "" }],
+      },
+    ]);
+    expect(
+      flattenExperienceRoles(withOwn).sections.experience.items.map((item) => item.id),
+    ).toEqual(["employer", "earlier"]);
+
+    const flat = doc([{ ...employer, roles: [] }]);
+    expect(flattenExperienceRoles(flat)).toBe(flat);
   });
 });
