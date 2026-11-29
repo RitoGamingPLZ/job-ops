@@ -10,6 +10,7 @@ import { toStringOrNull } from "@shared/utils/type-conversion";
 import { ClaudeCliClient } from "./claude-cli/client";
 import { CodexClient } from "./codex/client";
 import { GeminiCliClient } from "./gemini-cli/client";
+import { recordGeminiResponse } from "./gemini-usage";
 import { isCapabilityError } from "./policies/capability-fallback";
 import {
   buildModeCacheKey,
@@ -408,6 +409,9 @@ export class LlmService {
         }
 
         const data = await response.json();
+        if (this.provider === "gemini") {
+          await recordGeminiResponse({ model, baseUrl: this.baseUrl, payload: data, jobId });
+        }
         const content = this.strategy.extractText(data);
 
         if (!content) {

@@ -23,6 +23,12 @@ export const queryKeys = {
   settings: {
     all: ["settings"] as const,
     current: () => [...queryKeys.settings.all, "current"] as const,
+    geminiUsage: (
+      workspaceId: string | undefined,
+      userId: string | undefined,
+      scope: "personal" | "global",
+      days: number,
+    ) => [...queryKeys.settings.all, "gemini-usage", workspaceId, userId, scope, days] as const,
   },
   profile: {
     all: ["profile"] as const,

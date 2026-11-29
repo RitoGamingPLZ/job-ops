@@ -21,6 +21,7 @@ It lets you configure:
 - Resume PDF renderer and project selection
 - Backup and scoring rules
 - Hosted plan, billing, and monthly usage
+- Gemini API usage and estimated cost
 - Data-clearing actions in the Danger Zone
 
 ## Why it exists
@@ -87,6 +88,16 @@ Each meter includes completed usage and work currently in progress. Limits reset
 - A purpose API key takes precedence over the saved default key. The default key still inherits across provider overrides, so supply a purpose key when the default key is incompatible with the selected provider. Leaving a purpose key field blank preserves its stored secret.
 - In hosted BYOK mode, scoring uses your scoped saved configuration and keys; server environment credentials are never a fallback. Hosted platform-managed AI uses the platform's provider, model, and credentials instead of user overrides.
 - To apply a scoring change: open **Settings → Model**, set the default or scoring override and compatible key, then click **Save**. Existing scores stay unchanged; explicitly rescore existing jobs. If a pipeline is paused for LLM configuration, save the correction and use **Restart scoring** to resume it.
+
+### Gemini Usage
+
+1. Open **Settings → AI → Gemini Usage** to see usage attributed to your account in the current workspace. System admins can open **Settings → AI → Global Gemini Usage** for combined usage across accounts and workspaces.
+2. Use the date selector to view the last 7, 14, 30, or 90 days. The default is 30 days, including the current UTC day.
+3. Select **Estimated cost**, **Tokens**, or **Responses** to switch the daily trend. **Usage by model** shows totals for the selected period and each model's share of recorded responses.
+
+Tracking begins when the update is installed. It counts successful HTTP responses from the direct Gemini API provider, including resume import and separate responses from retries. Gemini CLI and calls through other providers, such as OpenRouter, are outside this view. JobOps stores the workspace, account, UTC date, model, token count, and estimated cost. Prompts, responses, and API keys are excluded from usage records.
+
+Estimates use [Google's standard paid Gemini Developer API token rates](https://ai.google.dev/gemini-api/docs/pricing) in USD, including cached input and thinking tokens when reported. Your Google bill can differ because of free-tier usage, credits, taxes, and charges outside token generation. The view reports how many responses lack an estimate, such as responses from unpriced models, custom endpoints, or responses with insufficient usage metadata.
 
 ### Webhooks
 
@@ -280,6 +291,10 @@ curl -L -o "backup.json.gz" "http://localhost:3001/api/backups/<filename>/downlo
 ```
 
 ## Common problems
+
+### Gemini Usage is empty
+
+Confirm that the workflow uses the **Gemini** API provider. Run it again and reopen **Gemini Usage**. Activity from before the update is unavailable.
 
 ### Saved value does not seem to apply
 

@@ -92,6 +92,25 @@ export const tenants = sqliteTable("tenants", {
     .default(sql`(datetime('now'))`),
 });
 
+export const geminiUsage = sqliteTable(
+  "gemini_usage",
+  {
+    id: integer("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+    day: text("day").notNull(),
+    model: text("model").notNull(),
+    totalTokens: integer("total_tokens"),
+    estimatedCostNanos: integer("estimated_cost_nanos"),
+  },
+  (table) => ({
+    scopeDayIndex: index("idx_gemini_usage_scope_day").on(table.tenantId, table.userId, table.day),
+    dayIndex: index("idx_gemini_usage_day").on(table.day),
+  }),
+);
+
 export const tenantMemberships = sqliteTable(
   "tenant_memberships",
   {

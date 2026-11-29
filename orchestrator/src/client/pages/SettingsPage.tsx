@@ -14,6 +14,7 @@ import { ChatSettingsSection } from "@client/pages/settings/components/ChatSetti
 import { DangerZoneSection } from "@client/pages/settings/components/DangerZoneSection";
 import { DisplaySettingsSection } from "@client/pages/settings/components/DisplaySettingsSection";
 import { EnvironmentSettingsSection } from "@client/pages/settings/components/EnvironmentSettingsSection";
+import { GeminiUsageSection } from "@client/pages/settings/components/GeminiUsageSection";
 import { ModelSettingsSection } from "@client/pages/settings/components/ModelSettingsSection";
 import { PromptTemplatesSection } from "@client/pages/settings/components/PromptTemplatesSection";
 import { ResumePdfSection } from "@client/pages/settings/components/ResumePdfSection";
@@ -90,6 +91,8 @@ type LlmProviderValue = LlmProviderId | null;
 type SettingsSectionId =
   | "billing"
   | "model"
+  | "gemini-usage"
+  | "global-gemini-usage"
   | "chat"
   | "prompt-templates"
   | "scoring"
@@ -126,6 +129,7 @@ type SettingsNavGroup = {
 /** The system admin only manages server-wide settings; personal job, resume and writing settings stay hidden. */
 const ADMIN_SETTINGS_SECTION_IDS: ReadonlySet<SettingsSectionId> = new Set([
   "model",
+  "global-gemini-usage",
   "environment",
   "backup",
   "danger-zone",
@@ -177,6 +181,18 @@ const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
         label: "Prompt Templates",
         description: "Base AI instructions for Ghostwriter, tailoring, and scoring.",
         searchTerms: ["prompt", "templates", "system prompt", "instructions"],
+      },
+      {
+        id: "gemini-usage",
+        label: "Gemini Usage",
+        description: "Responses, tokens, and estimated cost for your Gemini API usage.",
+        searchTerms: ["gemini", "usage", "cost", "tokens", "trend"],
+      },
+      {
+        id: "global-gemini-usage",
+        label: "Global Gemini Usage",
+        description: "Gemini API usage and estimated cost across all workspaces.",
+        searchTerms: ["gemini", "usage", "cost", "tokens", "trend", "admin"],
       },
     ],
   },
@@ -281,6 +297,8 @@ const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
 
 const SECTION_FIELD_MAP: Record<SettingsSectionId, Array<keyof UpdateSettingsInput>> = {
   billing: [],
+  "gemini-usage": [],
+  "global-gemini-usage": [],
   model: [
     "llmProvider",
     "llmBaseUrl",
@@ -1159,6 +1177,7 @@ export const SettingsPage: React.FC = () => {
               (item.id !== "backup" || canManageBackups || isHostedMode) &&
               (item.id !== "environment" || isSystemAdmin) &&
               (item.id !== "danger-zone" || isSystemAdmin) &&
+              (item.id !== "global-gemini-usage" || isSystemAdmin) &&
               (!isAdminConsole || ADMIN_SETTINGS_SECTION_IDS.has(item.id)) &&
               (canEditLlmSettings || item.id !== "model"),
           )
@@ -1300,9 +1319,21 @@ export const SettingsPage: React.FC = () => {
     .flatMap((group) => group.items)
     .filter((item) => sectionHasDirtyState(item.id)).length;
   const activeSectionIsDirty = sectionHasDirtyState(activeSection);
+  const isUsageSection =
+    activeSection === "gemini-usage" || activeSection === "global-gemini-usage";
 
   let activeSectionContent: React.ReactNode;
   switch (activeSection) {
+    case "gemini-usage":
+    case "global-gemini-usage":
+      activeSectionContent = (
+        <GeminiUsageSection
+          key={activeSection}
+          user={currentUserQuery.data}
+          scope={activeSection === "global-gemini-usage" ? "global" : "personal"}
+        />
+      );
+      break;
     case "billing":
       activeSectionContent = (
         <BillingSettingsSection
@@ -1484,7 +1515,7 @@ export const SettingsPage: React.FC = () => {
                 : null
             }
             actions={
-              activeSection === "billing" ? null : (
+              activeSection === "billing" || isUsageSection ? null : (
                 <>
                   {activeSectionIsDirty ? (
                     <Button
@@ -1518,7 +1549,7 @@ export const SettingsPage: React.FC = () => {
               )
             }
             footer={
-              Object.keys(errors).length > 0 ? (
+              !isUsageSection && Object.keys(errors).length > 0 ? (
                 <div className="rounded-xl border border-destructive/30 bg-destructive/[0.03] px-4 py-3 text-sm text-destructive">
                   Please fix the highlighted errors before saving.
                 </div>

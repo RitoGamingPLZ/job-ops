@@ -65,6 +65,7 @@ describe("portable-migrations", () => {
         "0009",
         "0010",
         "0011",
+        "0012",
       ]);
       expect(first.skipped).toEqual([]);
       expect(first.total).toBe(PORTABLE_MIGRATIONS.length);
@@ -107,6 +108,7 @@ describe("portable-migrations", () => {
         "0009",
         "0010",
         "0011",
+        "0012",
       ]);
     } finally {
       sqlite.close();
@@ -132,6 +134,7 @@ describe("portable-migrations", () => {
         "0009",
         "0010",
         "0011",
+        "0012",
       ]);
       expect(first.skipped).toEqual([]);
 
@@ -156,6 +159,7 @@ describe("portable-migrations", () => {
         "0009",
         "0010",
         "0011",
+        "0012",
       ]);
     } finally {
       sqlite.close();
@@ -185,6 +189,7 @@ describe("portable-migrations", () => {
         "0009",
         "0010",
         "0011",
+        "0012",
       ]);
       expect(sqlite.prepare("SELECT id, status, posting_id FROM jobs ORDER BY id").all()).toEqual([
         { id: "j1", status: "applied", posting_id: null },

@@ -1,3 +1,4 @@
+import { recordGeminiResponse } from "@server/services/llm/gemini-usage";
 import { normalizeGeminiModelName } from "@server/services/llm/utils/gemini-model";
 import { getPositiveIntEnv } from "@server/utils/env";
 import { asArray, asRecord, toText } from "@shared/utils/type-conversion";
@@ -1489,6 +1490,7 @@ async function extractWithGemini(args: {
   }
 
   const payload = await response.json();
+  await recordGeminiResponse({ model, baseUrl, payload });
   const text = strategies.gemini.extractText(payload)?.trim() || null;
   if (!text) {
     throw upstreamError("Gemini returned an empty response for resume import.");
