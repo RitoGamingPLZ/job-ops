@@ -2,7 +2,13 @@ import { getItemLines } from "@shared/resume-links";
 import type { ResumeV5Document } from "@shared/types";
 import { describe, expect, it } from "vitest";
 import { buildDefaultResumeDocument } from "./resume-document/document";
-import { periodRecency, pickLines, shapeBaseExperience, sortByRecency } from "./resume-shaping";
+import {
+  budgetDuties,
+  periodRecency,
+  pickLines,
+  shapeBaseExperience,
+  sortByRecency,
+} from "./resume-shaping";
 
 describe("periodRecency / sortByRecency", () => {
   it("ranks a current role first, then by end date, then by start date", () => {
@@ -26,6 +32,23 @@ describe("periodRecency / sortByRecency", () => {
     expect(periodRecency("2020")).toEqual({ end: 2020 * 12 + 11, start: 2020 * 12 + 11 });
     expect(periodRecency("Summer")).toBeNull();
     expect(sortByRecency(["b", "2020", "a"], (p) => p)).toEqual(["2020", "b", "a"]);
+  });
+});
+
+describe("budgetDuties", () => {
+  it("never allows more than 5 duties for a role", () => {
+    expect(budgetDuties([9, 6, 2])).toEqual([5, 5, 2]);
+  });
+
+  it("takes duties from the oldest roles first once the resume would pass two pages", () => {
+    // 5 + 5 + 5 + 5 + 5 = 25 wanted; 16 fit, and no role drops below 2.
+    const allowed = budgetDuties([5, 5, 5, 5, 5]);
+    expect(allowed.reduce((sum, count) => sum + count, 0)).toBe(16);
+    expect(allowed).toEqual([5, 5, 2, 2, 2]);
+  });
+
+  it("leaves a short resume alone and does not invent duties", () => {
+    expect(budgetDuties([3, 1, 0])).toEqual([3, 1, 0]);
   });
 });
 

@@ -5,6 +5,29 @@ import type { ResumeV5Document } from "@shared/types";
 export const RECENT_ROLE_DUTIES = 4;
 export const OLDER_ROLE_DUTIES = 3;
 const RECENT_ROLE_COUNT = 2;
+/** A role never shows more than this many duties, and keeps at least MIN_ROLE_DUTIES if it has them. */
+export const MAX_ROLE_DUTIES = 5;
+export const MIN_ROLE_DUTIES = 2;
+/** Duties across the whole resume, so a tailored resume stays within two pages. */
+export const TOTAL_DUTY_BUDGET = 16;
+
+/**
+ * How many duties each role may show, given how many it would like (most recent role first):
+ * at most MAX_ROLE_DUTIES each, and when the total passes the page budget the oldest roles give
+ * up duties first, never dropping below MIN_ROLE_DUTIES.
+ */
+export function budgetDuties(wanted: readonly number[]): number[] {
+  const allowed = wanted.map((count) => Math.min(count, MAX_ROLE_DUTIES));
+  let total = allowed.reduce((sum, count) => sum + count, 0);
+  while (total > TOTAL_DUTY_BUDGET) {
+    let index = allowed.length - 1;
+    while (index >= 0 && allowed[index] <= MIN_ROLE_DUTIES) index--;
+    if (index < 0) break;
+    allowed[index]--;
+    total--;
+  }
+  return allowed;
+}
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const OPEN_ENDED = /\b(present|current|currently|now|ongoing|today)\b/i;
@@ -94,19 +117,17 @@ export function shapeBaseExperience(
   document: ResumeV5Document,
   jobDescription: string,
 ): ResumeV5Document {
-  const items = flattenExperienceRoles(document).sections.experience.items;
-  const latest = (item: ExperienceItem) =>
-    [item.period, ...(item.roles ?? []).map((role) => role.period)].join(" ");
-  const ordered = sortByRecency(items, latest);
-  let position = 0;
-  const shaped = ordered.map((item) => {
-    const hasOwnRole = Boolean(item.position) || getItemLines(item as never).length > 0;
-    const ownCap = hasOwnRole ? dutyCapForRole(position++) : 0;
-    const roles = sortByRecency(item.roles ?? [], (role) => role.period).map((role) =>
-      limitItem(role, jobDescription, dutyCapForRole(position++)),
-    );
-    return { ...(ownCap ? limitItem(item, jobDescription, ownCap) : item), roles };
-  });
+  // Every position is its own entry after flattening, so order and budget them one by one.
+  const ordered = sortByRecency(
+    flattenExperienceRoles(document).sections.experience.items as ExperienceItem[],
+    (item) => item.period,
+  );
+  const allowed = budgetDuties(
+    ordered.map((item, index) =>
+      Math.min(getItemLines(item as never).length, dutyCapForRole(index)),
+    ),
+  );
+  const shaped = ordered.map((item, index) => limitItem(item, jobDescription, allowed[index]));
   return {
     ...document,
     sections: {
