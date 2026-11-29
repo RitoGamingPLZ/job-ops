@@ -17,6 +17,7 @@ export interface Env {
   OJCP_ENABLED?: string;
   CORS_ALLOWED_ORIGINS?: string;
   SCRAPER_POOL_SIZE?: string;
+  APPLY_POOL_SIZE?: string;
 
   // Non-secret runtime vars from wrangler.jsonc
   NODE_ENV?: string;

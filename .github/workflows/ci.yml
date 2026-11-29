@@ -131,6 +131,7 @@ jobs:
           vp run --filter job-ops-orchestrator build:client
           vp run --filter job-ops-orchestrator build:pdf-worker
           vp run --filter job-ops-orchestrator build:careers-worker
+          vp run --filter job-ops-orchestrator build:apply-worker
 
   docs:
     name: Documentation

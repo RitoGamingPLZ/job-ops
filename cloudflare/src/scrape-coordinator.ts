@@ -5,6 +5,13 @@ import type {
   CareersScanRequest,
   CareersScanStatus,
 } from "../../orchestrator/src/server/watchlist/careers-site/scan-task";
+import {
+  CAREERS_RESULT_FRESHNESS_MS,
+  CAREERS_TASK_MAX_ATTEMPTS,
+  maxActiveCareersTasks,
+  reclaimDecision,
+  scanCooldownMs,
+} from "../../orchestrator/src/server/watchlist/careers-site/task-policy";
 import type { OnTaskDonePosting } from "./app-store";
 import type { Env } from "./types";
 import { jsonError, resolveInternalContainerSecret, sleep } from "./utils";
@@ -21,9 +28,6 @@ const COOLDOWN_MAX_MS = 2 * 60 * 60 * 1000;
 const DEFAULT_SCRAPER_POOL_SIZE = 2;
 const CAREERS_SCAN_SOURCE_PREFIX = "careers-scan:";
 const CAREERS_CRAWL_SOURCE_PREFIX = "careers-crawl:";
-const MAX_ACTIVE_CAREERS_SCANS = 2;
-const MAX_ACTIVE_CAREERS_CRAWLS = 4;
-const CAREERS_RESULT_FRESHNESS_MS = 5 * 60_000;
 
 export type ScrapeRuntime = "worker" | "browser" | "container";
 
@@ -78,6 +82,10 @@ interface ScrapeTaskRow {
   lease_owner: string | null;
   lease_expires_at: number | null;
   next_retry_at: number | null;
+  /** Task that must complete before this one is dispatched (a crawl waits for its scan). */
+  depends_on: string | null;
+  /** Set right before an action that cannot be repeated; a task past it is never redispatched. */
+  submit_started_at: number | null;
   last_error: string | null;
   result_r2_key: string | null;
   result_count: number;
@@ -183,6 +191,8 @@ export class ScrapeCoordinatorDO extends DurableObject<Env> {
 				created_at INTEGER NOT NULL,
 				updated_at INTEGER NOT NULL,
 				completed_at INTEGER,
+				depends_on TEXT,
+				submit_started_at INTEGER,
 				UNIQUE(scrape_key, window_start)
 			);
 
@@ -238,6 +248,32 @@ export class ScrapeCoordinatorDO extends DurableObject<Env> {
 				updated_at INTEGER NOT NULL
 			);
 		`);
+    this.migrateScrapeTasks();
+  }
+
+  /**
+   * Databases created before these columns existed: add them, and move a crawl's scan dependency
+   * out of `title`, where it used to be stored.
+   */
+  private migrateScrapeTasks(): void {
+    const sql = this.ctx.storage.sql;
+    const columns = new Set(
+      sql
+        .exec<{ name: string }>(`SELECT name FROM pragma_table_info('scrape_tasks')`)
+        .toArray()
+        .map((column) => column.name),
+    );
+    if (!columns.has("depends_on")) {
+      sql.exec(`ALTER TABLE scrape_tasks ADD COLUMN depends_on TEXT`);
+      sql.exec(
+        `UPDATE scrape_tasks SET depends_on = title, title = NULL
+         WHERE source LIKE ? AND title IS NOT NULL`,
+        `${CAREERS_CRAWL_SOURCE_PREFIX}%`,
+      );
+    }
+    if (!columns.has("submit_started_at")) {
+      sql.exec(`ALTER TABLE scrape_tasks ADD COLUMN submit_started_at INTEGER`);
+    }
   }
 
   private async scheduleDispatcherAlarm(): Promise<void> {
@@ -315,12 +351,7 @@ export class ScrapeCoordinatorDO extends DurableObject<Env> {
       return status;
     }
     if (status?.state === "finished") {
-      const cooldown =
-        !input.repair && (status.outcome.outcome === "none" || status.outcome.outcome === "found")
-          ? 6 * 60 * 60_000
-          : status.outcome.outcome === "failed"
-            ? 30 * 60_000
-            : 0;
+      const cooldown = scanCooldownMs(status.outcome.outcome, input.repair === true);
       if (now - status.finishedAt < cooldown) return status;
     }
     // Recheck after the status lookup so concurrent callers cannot create duplicate active work.
@@ -347,7 +378,7 @@ export class ScrapeCoordinatorDO extends DurableObject<Env> {
         pipelineRunId: input.pipelineRunId,
       }),
       now,
-      DEFAULT_MAX_ATTEMPTS,
+      CAREERS_TASK_MAX_ATTEMPTS,
       now,
       now,
       source,
@@ -409,7 +440,7 @@ export class ScrapeCoordinatorDO extends DurableObject<Env> {
     }
     sql.exec(
       `INSERT INTO scrape_tasks (
-        id, scrape_key, source, target, title, runtime, params_json, status,
+        id, scrape_key, source, target, depends_on, runtime, params_json, status,
         window_start, attempts, max_attempts, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, 'container', ?, 'pending', ?, 0, ?, ?, ?)`,
       crypto.randomUUID(),
@@ -419,7 +450,7 @@ export class ScrapeCoordinatorDO extends DurableObject<Env> {
       input.scanTaskId ?? null,
       JSON.stringify({ payload: input.payload, requestId: input.requestId }),
       now,
-      DEFAULT_MAX_ATTEMPTS,
+      CAREERS_TASK_MAX_ATTEMPTS,
       now,
       now,
     );
@@ -751,6 +782,27 @@ export class ScrapeCoordinatorDO extends DurableObject<Env> {
     return { cooldownUntil, backoffMs };
   }
 
+  /**
+   * Record that a running task is about to do something that cannot be repeated. Returns whether
+   * this call recorded it: false means the lease is no longer this caller's (or the checkpoint was
+   * already written), and the caller must not go ahead. After the checkpoint, an expired lease
+   * settles the task as `submit_unverified` instead of dispatching it again.
+   */
+  async checkpointTask(taskId: string, leaseOwner: string): Promise<boolean> {
+    const rows = this.ctx.storage.sql
+      .exec<{ id: string }>(
+        `UPDATE scrape_tasks SET submit_started_at = ?, updated_at = ?
+         WHERE id = ? AND status = 'running' AND lease_owner = ?
+           AND submit_started_at IS NULL RETURNING id`,
+        Date.now(),
+        Date.now(),
+        taskId,
+        leaseOwner,
+      )
+      .toArray();
+    return rows.length > 0;
+  }
+
   async markTaskNeedsAttention(taskId: string, reason: string): Promise<void> {
     const sql = this.ctx.storage.sql;
     const now = Date.now();
@@ -865,15 +917,25 @@ export class ScrapeCoordinatorDO extends DurableObject<Env> {
         task.source,
       );
 
-      if (task.attempts >= task.max_attempts) {
+      const decision = reclaimDecision({
+        attempts: task.attempts,
+        maxAttempts: task.max_attempts,
+        submitStartedAt: task.submit_started_at,
+      });
+      if (decision !== "retry") {
+        // `unverified`: the task passed its submit checkpoint, so the action may already have
+        // happened. Never run it again; the error code tells the caller to verify the outcome.
         sql.exec(
           `UPDATE scrape_tasks
 					 SET status = 'failed',
 					     lease_owner = NULL,
 					     lease_expires_at = NULL,
-					     last_error = COALESCE(last_error, 'Lease expired after max attempts'),
+					     last_error = ?,
 					     updated_at = ?
 					 WHERE id = ?`,
+          decision === "unverified"
+            ? "submit_unverified"
+            : (task.last_error ?? "Lease expired after max attempts"),
           now,
           task.id,
         );
@@ -920,11 +982,11 @@ export class ScrapeCoordinatorDO extends DurableObject<Env> {
     for (const task of pendingTasks) {
       const scan = task.source.startsWith(CAREERS_SCAN_SOURCE_PREFIX);
       const crawl = task.source.startsWith(CAREERS_CRAWL_SOURCE_PREFIX);
-      if (crawl && task.title) {
+      if (crawl && task.depends_on) {
         const dependency = sql
           .exec<{ status: string }>(
             "SELECT status FROM scrape_tasks WHERE id = ? AND source LIKE ?",
-            task.title,
+            task.depends_on,
             `${CAREERS_SCAN_SOURCE_PREFIX}%`,
           )
           .toArray()[0];
@@ -948,7 +1010,7 @@ export class ScrapeCoordinatorDO extends DurableObject<Env> {
             `${prefix}%`,
           )
           .one();
-        if (n >= (scan ? MAX_ACTIVE_CAREERS_SCANS : MAX_ACTIVE_CAREERS_CRAWLS)) continue;
+        if (n >= maxActiveCareersTasks(scan ? "scan" : "crawl")) continue;
         const otherActive = sql
           .exec<{ id: string }>(
             "SELECT id FROM scrape_tasks WHERE source = ? AND status = 'running' LIMIT 1",
@@ -1212,6 +1274,7 @@ const CAREERS_WORKER_ENTRYPOINT = [
   "node",
   "/app/orchestrator/dist/careers-worker/careers-worker.mjs",
 ];
+const APPLY_WORKER_ENTRYPOINT = ["node", "/app/orchestrator/dist/apply-worker/apply-worker.mjs"];
 
 /**
  * PDF rendering runs in a dedicated lightweight worker entrypoint on "standard-1" (1/2 vCPU,
@@ -1229,6 +1292,15 @@ function isPdfRenderRequest(request: Request): boolean {
  */
 function isCareersSiteRequest(request: Request): boolean {
   return new URL(request.url).pathname.startsWith("/internal/careers-site/");
+}
+
+/**
+ * Application forms run on their own instances (`apply-N`), never the careers-site container: that
+ * one is shared by every careers scan, while an application handles one person's values and drives
+ * a browser that may POST.
+ */
+function isApplyRequest(request: Request): boolean {
+  return new URL(request.url).pathname.startsWith("/internal/apply/");
 }
 
 export class ScraperContainer extends DurableObject<Env> {
@@ -1312,9 +1384,11 @@ export class ScraperContainer extends DurableObject<Env> {
         enableInternet: true,
         ...(pdfRender
           ? { instance: "standard-1", entrypoint: PDF_WORKER_ENTRYPOINT }
-          : isCareersSiteRequest(request)
-            ? { instance: "standard-1", entrypoint: CAREERS_WORKER_ENTRYPOINT }
-            : {}),
+          : isApplyRequest(request)
+            ? { instance: "standard-1", entrypoint: APPLY_WORKER_ENTRYPOINT }
+            : isCareersSiteRequest(request)
+              ? { instance: "standard-1", entrypoint: CAREERS_WORKER_ENTRYPOINT }
+              : {}),
         env: {
           NODE_ENV: this.env.NODE_ENV ?? "production",
           PORT: String(portNumber),

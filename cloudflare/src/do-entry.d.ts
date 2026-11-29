@@ -49,6 +49,16 @@ declare module "*do-entry.mjs" {
         signal?: AbortSignal;
       }): Promise<{ kind: string; [key: string]: unknown }>;
     };
+    remoteApply?: {
+      run(
+        request: unknown,
+        options: { signal: AbortSignal; routeKey: string; requestId?: string },
+      ): Promise<{ kind: string; [key: string]: unknown }>;
+      findLinks(
+        url: string,
+        options: { signal: AbortSignal; requestId?: string },
+      ): Promise<string[] | null>;
+    };
     remoteRunContainerExtractor?: (request: RemoteContainerExtractorRequest) => Promise<{
       success: boolean;
       jobs: unknown[];

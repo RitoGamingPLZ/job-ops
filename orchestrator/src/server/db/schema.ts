@@ -3,6 +3,7 @@
  */
 
 import {
+  APPLICATION_ATTEMPT_STATUSES,
   APPLICATION_OUTCOMES,
   APPLICATION_STAGES,
   type CandidateItemKind,
@@ -1401,4 +1402,185 @@ export const resumeLibraryReceipts = sqliteTable(
     outcome: text("outcome").$type<"updated" | "created" | "reused">().notNull(),
   },
   (t) => [primaryKey({ columns: [t.jobId, t.operationId] })],
+);
+
+export const applicationAttempts = sqliteTable(
+  "application_attempts",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    jobId: text("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    status: text("status", { enum: APPLICATION_ATTEMPT_STATUSES }).notNull().default("queued"),
+    platform: text("platform"),
+    applyUrl: text("apply_url"),
+    formFingerprint: text("form_fingerprint"),
+    recipeId: text("recipe_id"),
+    recipeVersion: integer("recipe_version"),
+    reviewReasonsJson: text("review_reasons_json").notNull().default("[]"),
+    missingFieldsJson: text("missing_fields_json").notNull().default("[]"),
+    answersJson: text("answers_json").notNull().default("[]"),
+    skippedJson: text("skipped_json").notNull().default("[]"),
+    blockersJson: text("blockers_json").notNull().default("[]"),
+    approvedJson: text("approved_json"),
+    usedRulesJson: text("used_rules_json").notNull().default("[]"),
+    plannerCalls: integer("planner_calls").notNull().default(0),
+    errorCode: text("error_code"),
+    errorMessage: text("error_message"),
+    screenshotKey: text("screenshot_key"),
+    submitStartedAt: text("submit_started_at"),
+    submittedAt: text("submitted_at"),
+    confirmedAt: text("confirmed_at"),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (table) => ({
+    jobIndex: index("idx_application_attempts_job").on(
+      table.tenantId,
+      table.userId,
+      table.jobId,
+      table.createdAt,
+    ),
+    statusIndex: index("idx_application_attempts_status").on(table.status, table.updatedAt),
+  }),
+);
+
+export const applicationAttemptSteps = sqliteTable(
+  "application_attempt_steps",
+  {
+    attemptId: text("attempt_id")
+      .notNull()
+      .references(() => applicationAttempts.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    stepIndex: integer("step_index").notNull(),
+    action: text("action").notNull(),
+    fieldKey: text("field_key"),
+    sourceKind: text("source_kind"),
+    outcome: text("outcome").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.attemptId, t.seq] })],
+);
+
+export const applicationAnswers = sqliteTable(
+  "application_answers",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    questionKey: text("question_key").notNull(),
+    label: text("label").notNull(),
+    control: text("control").notNull(),
+    optionsJson: text("options_json").notNull().default("[]"),
+    answer: text("answer").notNull(),
+    askEveryTime: integer("ask_every_time", { mode: "boolean" }).notNull().default(false),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (table) => ({
+    scopeQuestionUnique: uniqueIndex("idx_application_answers_scope_question").on(
+      table.tenantId,
+      table.userId,
+      table.questionKey,
+    ),
+  }),
+);
+
+// Explicitly global: apply recipes describe forms, never values, and are shared across tenants.
+export const applyRecipes = sqliteTable(
+  "apply_recipes",
+  {
+    id: text("id").primaryKey(),
+    platform: text("platform").notNull(),
+    scopeKind: text("scope_kind", { enum: ["platform", "form"] }).notNull(),
+    host: text("host").notNull().default(""),
+    formFingerprint: text("form_fingerprint").notNull().default(""),
+    version: integer("version").notNull().default(1),
+    recipeJson: text("recipe_json").notNull(),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (table) => ({
+    scopeUnique: uniqueIndex("idx_apply_recipes_scope").on(
+      table.platform,
+      table.scopeKind,
+      table.host,
+      table.formFingerprint,
+    ),
+  }),
+);
+
+// One row per candidate rule (global). `tenantsJson` holds opaque tenant hashes, never tenant ids.
+export const applyRecipePatches = sqliteTable(
+  "apply_recipe_patches",
+  {
+    id: text("id").primaryKey(),
+    recipeId: text("recipe_id")
+      .notNull()
+      .references(() => applyRecipes.id, { onDelete: "cascade" }),
+    ruleKey: text("rule_key").notNull(),
+    sourceHash: text("source_hash").notNull(),
+    stepJson: text("step_json").notNull(),
+    state: text("state", { enum: ["candidate", "promoted", "rejected"] })
+      .notNull()
+      .default("candidate"),
+    successes: integer("successes").notNull().default(0),
+    failures: integer("failures").notNull().default(0),
+    tenantsJson: text("tenants_json").notNull().default("[]"),
+    createdByTenant: text("created_by_tenant").notNull(),
+    previousRecipeJson: text("previous_recipe_json"),
+    promotedAt: text("promoted_at"),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (table) => ({
+    ruleUnique: uniqueIndex("idx_apply_recipe_patches_rule").on(
+      table.recipeId,
+      table.ruleKey,
+      table.sourceHash,
+    ),
+    stateIndex: index("idx_apply_recipe_patches_state").on(table.recipeId, table.state),
+  }),
+);
+
+export const applicationPreferences = sqliteTable(
+  "application_preferences",
+  {
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    alwaysReview: integer("always_review", { mode: "boolean" }).notNull().default(false),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.userId] })],
 );

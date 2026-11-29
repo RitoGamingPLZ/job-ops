@@ -364,22 +364,24 @@ function scheduleBrowserClose() {
   idleTimer.unref();
 }
 
+/** The Chromium headless shell the image installed (or `CRAWLER_CHROMIUM_PATH`). */
+export async function chromiumExecutablePath(): Promise<string> {
+  const configured = process.env.CRAWLER_CHROMIUM_PATH;
+  if (configured) return configured;
+  // Images that install Chromium into a fixed directory point Playwright at it with this variable.
+  const root =
+    process.env.PLAYWRIGHT_BROWSERS_PATH?.trim() || join(homedir(), ".cache/ms-playwright");
+  const entries = await readdir(root);
+  const newest = entries
+    .filter((name) => /^chromium_headless_shell-\d+$/.test(name))
+    .sort((a, b) => Number(b.split("-").at(-1)) - Number(a.split("-").at(-1)))[0];
+  if (!newest) throw new Error("Crawler Chromium is not installed; set CRAWLER_CHROMIUM_PATH");
+  return join(root, newest, "chrome-headless-shell-linux64/chrome-headless-shell");
+}
 async function getBrowser(): Promise<Browser> {
   if (!sharedBrowser) {
     const pending = (async () => {
-      let executablePath = process.env.CRAWLER_CHROMIUM_PATH;
-      if (!executablePath) {
-        // Images that install Chromium into a fixed directory point Playwright at it with this variable.
-        const root =
-          process.env.PLAYWRIGHT_BROWSERS_PATH?.trim() || join(homedir(), ".cache/ms-playwright");
-        const entries = await readdir(root);
-        const newest = entries
-          .filter((name) => /^chromium_headless_shell-\d+$/.test(name))
-          .sort((a, b) => Number(b.split("-").at(-1)) - Number(a.split("-").at(-1)))[0];
-        if (!newest)
-          throw new Error("Crawler Chromium is not installed; set CRAWLER_CHROMIUM_PATH");
-        executablePath = join(root, newest, "chrome-headless-shell-linux64/chrome-headless-shell");
-      }
+      const executablePath = await chromiumExecutablePath();
       const browser = await chromium.launch({
         executablePath,
         headless: true,

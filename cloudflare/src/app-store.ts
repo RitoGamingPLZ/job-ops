@@ -227,6 +227,29 @@ export class AppStore extends DurableObject<Env> {
             input.requestId,
           ),
       },
+      // Application forms run on their own container instances. The container is stateless: the
+      // recipes, the person's values and their LLM connection travel with the request.
+      remoteApply: {
+        run: async (request, { signal, routeKey, requestId }) => {
+          const reply = await this.callApplyContainer("run", request, routeKey, signal, requestId);
+          if (reply.kind === "unavailable") return reply;
+          const data = reply.data as { kind?: string; response?: unknown; message?: string };
+          if (data.kind === "ok" && data.response)
+            return { kind: "ok", response: data.response as never };
+          return {
+            kind: "failed",
+            message: data.message ?? "The application form could not be processed.",
+          };
+        },
+        findLinks: async (url, { signal, requestId }) => {
+          const reply = await this.callApplyContainer("resolve", { url }, url, signal, requestId);
+          if (reply.kind === "unavailable") return null;
+          const data = reply.data as { kind?: string; links?: unknown };
+          return data.kind === "links" && Array.isArray(data.links)
+            ? data.links.filter((link): link is string => typeof link === "string")
+            : null;
+        },
+      },
       remoteRenderPdf: async (body, requestId) => {
         const namespace = this.env.SCRAPER_CONTAINER;
         const secret = resolveInternalContainerSecret(this.env);
@@ -305,6 +328,72 @@ export class AppStore extends DurableObject<Env> {
       body: args.body,
       signal: args.signal,
     });
+  }
+
+  /**
+   * One request to an apply container instance. `routeKey` spreads attempts over a small pool so
+   * two attempts rarely share a browser process, while one attempt always lands on the same one.
+   */
+  private async callApplyContainer(
+    action: "run" | "resolve",
+    body: unknown,
+    routeKey: string,
+    signal: AbortSignal,
+    requestId?: string,
+  ): Promise<
+    { kind: "unavailable"; message: string; notStarted?: boolean } | { kind: "data"; data: unknown }
+  > {
+    const namespace = this.env.SCRAPER_CONTAINER;
+    const secret = resolveInternalContainerSecret(this.env);
+    if (!namespace || !secret)
+      return {
+        kind: "unavailable",
+        message: "The application browser is not configured on this deployment.",
+      };
+    const configured = Number.parseInt(this.env.APPLY_POOL_SIZE ?? "", 10);
+    const poolSize = Number.isFinite(configured) && configured > 0 ? Math.min(configured, 8) : 2;
+    let hash = 0;
+    for (const char of routeKey) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+    try {
+      const response = await this.postToScraperContainer({
+        namespace,
+        name: `apply-${hash % poolSize}`,
+        path: `/internal/apply/${action}`,
+        secret,
+        body: JSON.stringify(body),
+        signal,
+        requestId,
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return {
+          kind: "unavailable",
+          // A 503 means the container never accepted the request, so nothing was done.
+          notStarted: response.status === 503,
+          message:
+            response.status === 503
+              ? "The application browser is starting. Try again in a minute."
+              : `The application browser failed (HTTP ${response.status}).`,
+        };
+      }
+      const parsed = (await response.json()) as { ok?: boolean; data?: unknown };
+      return parsed.ok && parsed.data
+        ? { kind: "data", data: parsed.data }
+        : { kind: "unavailable", message: "The application browser returned an invalid response." };
+    } catch (error) {
+      // The caller's own timeout or cancel is the caller's to handle.
+      if (signal.aborted) throw signal.reason ?? error;
+      console.error(
+        JSON.stringify({
+          msg: "apply-container-call-failed",
+          action,
+          detail: (error instanceof Error ? `${error.name}: ${error.message}` : String(error))
+            .replace(/\s+/g, " ")
+            .slice(0, 140),
+        }),
+      );
+      return { kind: "unavailable", message: "The application browser could not be reached." };
+    }
   }
 
   private async callCareersSiteContainer(

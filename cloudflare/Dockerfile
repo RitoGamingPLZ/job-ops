@@ -128,6 +128,11 @@ RUN test -f /app/orchestrator/dist/pdf-worker/pdf-worker.mjs \
 # schedulers), for the same reason: fail the build rather than ship an image that cannot start them.
 RUN test -f /app/orchestrator/dist/careers-worker/careers-worker.mjs \
     || { echo "orchestrator/dist/careers-worker/careers-worker.mjs is missing from the build context; run build:careers-worker and check .dockerignore" >&2; exit 1; }
+
+# The apply worker (form filling for the Apply feature) is its own lean bundle with its own container
+# instances, so a careers-site scan can never share a browser with a person's application.
+RUN test -f /app/orchestrator/dist/apply-worker/apply-worker.mjs \
+    || { echo "orchestrator/dist/apply-worker/apply-worker.mjs is missing from the build context; run build:apply-worker and check .dockerignore" >&2; exit 1; }
 COPY career-boards/bamboohr ./career-boards/bamboohr
 COPY career-boards/greenhouse ./career-boards/greenhouse
 COPY career-boards/workday ./career-boards/workday
