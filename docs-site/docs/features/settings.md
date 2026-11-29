@@ -95,7 +95,7 @@ Each meter includes completed usage and work currently in progress. Limits reset
 2. Use the date selector to view the last 7, 14, 30, or 90 days. The default is 30 days, including the current UTC day.
 3. Select **Estimated cost**, **Tokens**, or **Responses** to switch the daily trend. **Usage by model** shows totals for the selected period and each model's share of recorded responses.
 
-Tracking begins when the update is installed. It counts successful HTTP responses from the direct Gemini API provider, including resume import and separate responses from retries. Gemini CLI and calls through other providers, such as OpenRouter, are outside this view. JobOps stores the workspace, account, UTC date, model, token count, and estimated cost. Prompts, responses, and API keys are excluded from usage records.
+Tracking begins when the update is installed. It counts successful HTTP responses from the app server's direct Gemini API provider, including resume import and separate responses from retries. Gemini CLI, the separate careers-site worker, and calls through other providers such as OpenRouter are outside this view. JobOps stores the workspace, account, UTC date, model, token count, and estimated cost. Prompts, responses, and API keys are excluded from usage records.
 
 Estimates use [Google's standard paid Gemini Developer API token rates](https://ai.google.dev/gemini-api/docs/pricing) in USD, including cached input and thinking tokens when reported. Your Google bill can differ because of free-tier usage, credits, taxes, and charges outside token generation. The view reports how many responses lack an estimate, such as responses from unpriced models, custom endpoints, or responses with insufficient usage metadata.
 
