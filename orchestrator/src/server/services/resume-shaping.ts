@@ -9,7 +9,7 @@ const RECENT_ROLE_COUNT = 2;
 export const MAX_ROLE_DUTIES = 5;
 export const MIN_ROLE_DUTIES = 2;
 /** Duties across the whole resume, so a tailored resume stays within two pages. */
-export const TOTAL_DUTY_BUDGET = 16;
+export const TOTAL_DUTY_BUDGET = 20;
 
 /**
  * How many duties each role may show, given how many it would like (most recent role first):
