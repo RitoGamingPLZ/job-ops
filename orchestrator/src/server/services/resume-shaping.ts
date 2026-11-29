@@ -9,6 +9,8 @@ const DUTIES_BY_POSITION = [4, 4, 3, 2];
 /** A role never shows more than this many duties, and keeps at least MIN_ROLE_DUTIES if it has them. */
 export const MAX_ROLE_DUTIES = 4;
 export const MIN_ROLE_DUTIES = 1;
+/** Points kept under each education (a school project, thesis and the like). */
+export const EDUCATION_POINTS = 1;
 /** Duties across the whole resume, so a tailored resume stays within two pages. */
 export const TOTAL_DUTY_BUDGET = 20;
 
@@ -133,6 +135,12 @@ export function shapeBaseExperience(
     sections: {
       ...document.sections,
       experience: { ...document.sections.experience, items: shaped },
+      education: {
+        ...document.sections.education,
+        items: document.sections.education.items.map((item) =>
+          limitItem(item, jobDescription, EDUCATION_POINTS),
+        ),
+      },
     },
   };
 }

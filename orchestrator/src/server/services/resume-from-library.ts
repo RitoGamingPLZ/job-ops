@@ -21,11 +21,9 @@ import {
   MIN_ROLE_DUTIES,
   pickLines,
   sortByRecency,
+  EDUCATION_POINTS,
 } from "./resume-shaping";
 import { getWritingStyle } from "./writing-style";
-
-/** Points shown under an education: its projects, thesis and the like. */
-const MAX_EDUCATION_POINTS = 3;
 
 // Reject oversized input before reserving usage; never send contacts, photos or raw data blobs.
 export const LIBRARY_PROMPT_MAX_BYTES = 100_000;
@@ -522,7 +520,7 @@ export async function generateResumeFromLibrary(
             .filter((point) => point.kind === "education_point" && point.parentId === item.id)
             .sort((a, b) => a.position - b.position),
           description,
-          MAX_EDUCATION_POINTS,
+          EDUCATION_POINTS,
           true,
         ).map((point) => ({ text: point.text, ref: point.id })),
       ),

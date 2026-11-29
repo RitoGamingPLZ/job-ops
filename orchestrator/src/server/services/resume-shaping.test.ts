@@ -119,6 +119,33 @@ describe("shapeBaseExperience", () => {
     expect(shaped.map((item) => getItemLines(item as never).length)).toEqual([4, 4, 3, 2]);
   });
 
+  it("keeps one point under each education, the one that best matches the job", () => {
+    const document = buildDefaultResumeDocument() as ResumeV5Document;
+    document.sections.education.items = [
+      {
+        id: "edu",
+        hidden: false,
+        school: "Uni",
+        degree: "BSc",
+        area: "",
+        grade: "",
+        period: "2016",
+        location: "",
+        website: { url: "", label: "" },
+        description:
+          "<ul><li>Choir society</li><li>Built a Kubernetes scheduler as a final-year project</li><li>Rowing</li></ul>",
+      },
+    ] as ResumeV5Document["sections"]["education"]["items"];
+
+    const lines = getItemLines(
+      shapeBaseExperience(document, "Kubernetes engineer").sections.education.items[0] as never,
+    );
+
+    expect(lines.map((line) => line.text)).toEqual([
+      "Built a Kubernetes scheduler as a final-year project",
+    ]);
+  });
+
   it("keeps the duties that best match the job and leaves short roles whole", () => {
     const document = buildDefaultResumeDocument() as ResumeV5Document;
     document.sections.experience.items = [

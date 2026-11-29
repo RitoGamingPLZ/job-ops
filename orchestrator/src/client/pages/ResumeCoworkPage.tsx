@@ -171,6 +171,24 @@ function CoworkWorkspace({
   const lastInsert = useRef<{ key: string; time: number } | null>(null);
   const [rendering, setRendering] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
+  // A job resume's headline and summary are compared with the base resume's.
+  const [baseText, setBaseText] = useState<{ headline: string; summary: string } | null>(null);
+  useEffect(() => {
+    if (base) return;
+    let cancelled = false;
+    void getDesignResume()
+      .then((resume) => {
+        if (!cancelled)
+          setBaseText({
+            headline: resume.resumeJson.basics?.headline ?? "",
+            summary: resume.resumeJson.summary?.content ?? "",
+          });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [base]);
   const [resetLibraryOpen, setResetLibraryOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [rightTab, setRightTab] = useState<"library" | "match">("library");
@@ -1408,6 +1426,7 @@ function CoworkWorkspace({
           ) : (
             <ResumeEditor
               library={library}
+              baseText={base ? undefined : (baseText ?? undefined)}
               contactsFromLibrary={!base}
               onSaveLineToLibrary={base ? undefined : (target) => void reviewTarget(target)}
               onSaveEntryToLibrary={
