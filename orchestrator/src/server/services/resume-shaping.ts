@@ -1,13 +1,14 @@
 import { flattenExperienceRoles, getItemLines, setItemLines } from "@shared/resume-links";
 import type { ResumeV5Document } from "@shared/types";
 
-/** Duties kept per role: the most recent roles get more room, older roles fewer. */
-export const RECENT_ROLE_DUTIES = 4;
-export const OLDER_ROLE_DUTIES = 3;
-const RECENT_ROLE_COUNT = 2;
+/**
+ * Duties kept per role by its place in the list (most recent or most relevant first): the top
+ * roles get the most room, and roles further down, being older or less relevant, get fewer.
+ */
+const DUTIES_BY_POSITION = [4, 4, 3, 2];
 /** A role never shows more than this many duties, and keeps at least MIN_ROLE_DUTIES if it has them. */
-export const MAX_ROLE_DUTIES = 5;
-export const MIN_ROLE_DUTIES = 2;
+export const MAX_ROLE_DUTIES = 4;
+export const MIN_ROLE_DUTIES = 1;
 /** Duties across the whole resume, so a tailored resume stays within two pages. */
 export const TOTAL_DUTY_BUDGET = 20;
 
@@ -68,9 +69,9 @@ export function sortByRecency<T>(items: readonly T[], period: (item: T) => strin
     .map(({ item }) => item);
 }
 
-/** How many duties a role may keep, given its position in the (recent-first) experience list. */
+/** How many duties a role may keep, given its position in the experience list. */
 export function dutyCapForRole(index: number): number {
-  return index < RECENT_ROLE_COUNT ? RECENT_ROLE_DUTIES : OLDER_ROLE_DUTIES;
+  return DUTIES_BY_POSITION[index] ?? MIN_ROLE_DUTIES;
 }
 
 const words = (text: string) => text.toLowerCase().match(/[a-z0-9+#]+/g) ?? [];
