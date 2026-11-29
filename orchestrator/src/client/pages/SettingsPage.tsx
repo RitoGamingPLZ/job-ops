@@ -8,6 +8,8 @@ import {
   sectionWorkspaceItemMatchesSearch,
 } from "@client/components/section-workspace/SectionWorkspace";
 import { useUpdateSettingsMutation } from "@client/hooks/queries/useSettingsMutation";
+import { ApplicationAnswersSection } from "@client/pages/settings/components/ApplicationAnswersSection";
+import { ApplyRecipesSection } from "@client/pages/settings/components/ApplyRecipesSection";
 import { BackupSettingsSection } from "@client/pages/settings/components/BackupSettingsSection";
 import { BillingSettingsSection } from "@client/pages/settings/components/BillingSettingsSection";
 import { ChatSettingsSection } from "@client/pages/settings/components/ChatSettingsSection";
@@ -93,6 +95,8 @@ type SettingsSectionId =
   | "model"
   | "gemini-usage"
   | "global-gemini-usage"
+  | "application-answers"
+  | "apply-recipes"
   | "chat"
   | "prompt-templates"
   | "scoring"
@@ -130,6 +134,7 @@ type SettingsNavGroup = {
 const ADMIN_SETTINGS_SECTION_IDS: ReadonlySet<SettingsSectionId> = new Set([
   "model",
   "global-gemini-usage",
+  "apply-recipes",
   "environment",
   "backup",
   "danger-zone",
@@ -187,6 +192,18 @@ const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
         label: "Gemini Usage",
         description: "Responses, tokens, and estimated cost for your Gemini API usage.",
         searchTerms: ["gemini", "usage", "cost", "tokens", "trend"],
+      },
+      {
+        id: "application-answers",
+        label: "Application Answers",
+        description: "Answers saved from earlier applications, reused on new forms.",
+        searchTerms: ["apply", "application", "answers", "sponsorship", "salary", "questions"],
+      },
+      {
+        id: "apply-recipes",
+        label: "Apply Recipes",
+        description: "Review and revert rules learned from applications, shared across workspaces.",
+        searchTerms: ["apply", "recipes", "rules", "revert", "admin", "promotion"],
       },
       {
         id: "global-gemini-usage",
@@ -298,6 +315,8 @@ const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
 const SECTION_FIELD_MAP: Record<SettingsSectionId, Array<keyof UpdateSettingsInput>> = {
   billing: [],
   "gemini-usage": [],
+  "application-answers": [],
+  "apply-recipes": [],
   "global-gemini-usage": [],
   model: [
     "llmProvider",
@@ -1178,6 +1197,7 @@ export const SettingsPage: React.FC = () => {
               (item.id !== "environment" || isSystemAdmin) &&
               (item.id !== "danger-zone" || isSystemAdmin) &&
               (item.id !== "global-gemini-usage" || isSystemAdmin) &&
+              (item.id !== "apply-recipes" || isSystemAdmin) &&
               (!isAdminConsole || ADMIN_SETTINGS_SECTION_IDS.has(item.id)) &&
               (canEditLlmSettings || item.id !== "model"),
           )
@@ -1320,7 +1340,10 @@ export const SettingsPage: React.FC = () => {
     .filter((item) => sectionHasDirtyState(item.id)).length;
   const activeSectionIsDirty = sectionHasDirtyState(activeSection);
   const isUsageSection =
-    activeSection === "gemini-usage" || activeSection === "global-gemini-usage";
+    activeSection === "gemini-usage" ||
+    activeSection === "global-gemini-usage" ||
+    activeSection === "application-answers" ||
+    activeSection === "apply-recipes";
 
   let activeSectionContent: React.ReactNode;
   switch (activeSection) {
@@ -1333,6 +1356,12 @@ export const SettingsPage: React.FC = () => {
           scope={activeSection === "global-gemini-usage" ? "global" : "personal"}
         />
       );
+      break;
+    case "application-answers":
+      activeSectionContent = <ApplicationAnswersSection />;
+      break;
+    case "apply-recipes":
+      activeSectionContent = <ApplyRecipesSection />;
       break;
     case "billing":
       activeSectionContent = (

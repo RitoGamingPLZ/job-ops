@@ -16,6 +16,12 @@ import {
   type CareersTaskQueue,
   setLocalCareersTaskQueue,
 } from "@server/watchlist/careers-site/scan-task";
+import {
+  CAREERS_RESULT_FRESHNESS_MS,
+  CAREERS_TASK_MAX_ATTEMPTS,
+  maxActiveCareersTasks,
+  scanCooldownMs,
+} from "@server/watchlist/careers-site/task-policy";
 import { recipeSchema, SiteBlockedError } from "@server/watchlist/careers-site/types";
 import { and, desc, eq, inArray, like, lt, or } from "drizzle-orm";
 
@@ -49,7 +55,10 @@ function status(task: Task | undefined): CareersScanStatus | null {
   if (task.status === "pending" || task.status === "running")
     return { state: "queued", taskId: task.id };
   const outcome =
-    task.error === "found" || task.error === "none" || task.error === "blocked"
+    task.error === "found" ||
+    task.error === "none" ||
+    task.error === "blocked" ||
+    task.error === "unavailable"
       ? task.error
       : "failed";
   return { state: "finished", outcome: { outcome }, finishedAt: Date.parse(task.updatedAt) };
@@ -86,8 +95,7 @@ const queue: CareersTaskQueue = {
     const existing = status(latest(source, key));
     if (existing?.state === "queued") return existing;
     if (existing?.state === "finished") {
-      const cooldown =
-        existing.outcome.outcome === "failed" ? 1_800_000 : input.repair ? 0 : 21_600_000;
+      const cooldown = scanCooldownMs(existing.outcome.outcome, input.repair === true);
       if (Date.now() - existing.finishedAt < cooldown) return existing;
     }
     return { state: "queued", taskId: addTask(source, key, { ...input, careersUrl: key }) };
@@ -100,7 +108,7 @@ const queue: CareersTaskQueue = {
     const source = crawlPrefix + input.host;
     const task = latest(source, input.key);
     if (task?.status === "pending" || task?.status === "running") return { state: "queued" };
-    if (task && Date.now() - Date.parse(task.updatedAt) < 300_000)
+    if (task && Date.now() - Date.parse(task.updatedAt) < CAREERS_RESULT_FRESHNESS_MS)
       return { state: "finished", result: JSON.parse(task.careersPayload ?? '{"kind":"failed"}') };
     addTask(source, input.key, input, input.scanTaskId);
     return { state: "queued" };
@@ -213,7 +221,11 @@ function dispatchCareersTasks(): void {
       )
     )
       continue;
-    if (running.filter((item) => item.source.startsWith(kind)).length >= (scan ? 2 : 4)) continue;
+    if (
+      running.filter((item) => item.source.startsWith(kind)).length >=
+      maxActiveCareersTasks(scan ? "scan" : "crawl")
+    )
+      continue;
     const dependency = task.careersDependency
       ? db
           .select({ status: scrapeTasks.status })
@@ -222,7 +234,10 @@ function dispatchCareersTasks(): void {
           .get()
       : undefined;
     if (dependency?.status === "pending" || dependency?.status === "running") continue;
-    if (task.attempts >= 3 || (task.careersDependency && dependency?.status !== "done")) {
+    if (
+      task.attempts >= CAREERS_TASK_MAX_ATTEMPTS ||
+      (task.careersDependency && dependency?.status !== "done")
+    ) {
       db.update(scrapeTasks)
         .set({ status: "failed", careersPayload: null, updatedAt: timestamp })
         .where(and(eq(scrapeTasks.id, task.id), eq(scrapeTasks.status, "pending")))

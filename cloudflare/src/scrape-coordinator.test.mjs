@@ -36,9 +36,13 @@ function loadModule(path, imports = {}) {
 }
 
 const utils = loadModule("./utils.ts");
+const taskPolicy = loadModule(
+  "../../orchestrator/src/server/watchlist/careers-site/task-policy.ts",
+);
 const { ScrapeCoordinatorDO, ScraperContainer } = loadModule("./scrape-coordinator.ts", {
   "cloudflare:workers": { DurableObject: class {} },
   "./utils": utils,
+  "../../orchestrator/src/server/watchlist/careers-site/task-policy": taskPolicy,
 });
 
 function makeCoordinator(env) {
@@ -165,6 +169,134 @@ test("careers scans persist, deduplicate and dispatch under the initiating scope
     assert.equal(result.state, "finished");
     assert.equal(result.result.jobs[0].id, "posting");
     assert.equal((await restarted.readCareersCrawl(crawl.key, crawl.host)).jobs[0].id, "posting");
+  } finally {
+    db.close();
+  }
+});
+
+// In-memory SQLite behind the storage surface the coordinator uses.
+function makeStorage(db) {
+  let alarm = null;
+  return {
+    sql: {
+      exec(query, ...params) {
+        if (!params.length && /^\s*(CREATE|ALTER)/.test(query)) {
+          db.exec(query);
+          return { toArray: () => [], one: () => undefined };
+        }
+        const rows = db.prepare(query).all(...params);
+        return { toArray: () => rows, one: () => rows[0] };
+      },
+    },
+    transactionSync(operation) {
+      operation();
+    },
+    getAlarm: async () => alarm,
+    setAlarm: async (time) => {
+      alarm = time;
+    },
+  };
+}
+
+function insertRunningTask(db, id, overrides = {}) {
+  const row = {
+    id,
+    scrape_key: id,
+    source: "apply:example.com",
+    target: "https://example.com/apply",
+    runtime: "container",
+    status: "running",
+    window_start: 1,
+    attempts: 1,
+    max_attempts: 3,
+    lease_owner: "owner-1",
+    lease_expires_at: Date.now() + 60_000,
+    created_at: 1,
+    updated_at: 1,
+    ...overrides,
+  };
+  const columns = Object.keys(row);
+  db.prepare(
+    `INSERT INTO scrape_tasks (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+  ).run(...columns.map((column) => row[column]));
+}
+
+test("a task checkpoints once, and only under its own lease", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    const coordinator = makeCoordinator({});
+    coordinator.ctx = { storage: makeStorage(db), waitUntil() {} };
+    coordinator.ensureSchema();
+    insertRunningTask(db, "task-1");
+    assert.equal(await coordinator.checkpointTask("task-1", "someone-else"), false);
+    assert.equal(await coordinator.checkpointTask("task-1", "owner-1"), true);
+    assert.equal(await coordinator.checkpointTask("task-1", "owner-1"), false);
+    assert.ok(db.prepare("SELECT submit_started_at AS at FROM scrape_tasks").get().at > 0);
+    insertRunningTask(db, "task-2", { status: "pending", lease_owner: null });
+    assert.equal(await coordinator.checkpointTask("task-2", "owner-1"), false);
+  } finally {
+    db.close();
+  }
+});
+
+test("an expired lease retries a task, but never one that passed its checkpoint", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    const coordinator = makeCoordinator({});
+    coordinator.ctx = { storage: makeStorage(db), waitUntil() {} };
+    coordinator.ensureSchema();
+    const expired = { lease_expires_at: 1 };
+    insertRunningTask(db, "before-checkpoint", expired);
+    insertRunningTask(db, "after-checkpoint", { ...expired, submit_started_at: 5 });
+    insertRunningTask(db, "out-of-attempts", { ...expired, attempts: 3 });
+    await coordinator.alarm();
+    const byId = Object.fromEntries(
+      db
+        .prepare("SELECT id, status, last_error, lease_owner FROM scrape_tasks")
+        .all()
+        .map((row) => [row.id, row]),
+    );
+    assert.equal(byId["before-checkpoint"].status, "pending");
+    assert.equal(byId["before-checkpoint"].lease_owner, null);
+    assert.equal(byId["after-checkpoint"].status, "failed");
+    assert.equal(byId["after-checkpoint"].last_error, "submit_unverified");
+    assert.equal(byId["out-of-attempts"].status, "failed");
+    assert.equal(byId["out-of-attempts"].last_error, "Lease expired after max attempts");
+  } finally {
+    db.close();
+  }
+});
+
+test("a database from before depends_on keeps its crawl dependencies", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(`CREATE TABLE scrape_tasks (
+      id TEXT PRIMARY KEY, scrape_key TEXT NOT NULL, source TEXT NOT NULL, target TEXT NOT NULL,
+      title TEXT, location TEXT, runtime TEXT NOT NULL DEFAULT 'worker', params_json TEXT,
+      status TEXT NOT NULL DEFAULT 'pending', window_start INTEGER NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 3,
+      lease_owner TEXT, lease_expires_at INTEGER, next_retry_at INTEGER, last_error TEXT,
+      result_r2_key TEXT, result_count INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL, completed_at INTEGER, UNIQUE(scrape_key, window_start))`);
+    const insert = db.prepare(
+      `INSERT INTO scrape_tasks (id, scrape_key, source, target, title, window_start, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 1, 1, 1)`,
+    );
+    insert.run("crawl", "k1", "careers-crawl:example.com", "example.com", "scan-1");
+    insert.run("other", "k2", "linkedin", "https://linkedin.example", "Engineer");
+    const coordinator = makeCoordinator({});
+    coordinator.ctx = { storage: makeStorage(db), waitUntil() {} };
+    coordinator.ensureSchema();
+    coordinator.ensureSchema(); // running it again must not fail or move anything twice
+    const rows = Object.fromEntries(
+      db
+        .prepare("SELECT id, title, depends_on FROM scrape_tasks")
+        .all()
+        .map((row) => [row.id, row]),
+    );
+    assert.deepEqual({ ...rows.crawl }, { id: "crawl", title: null, depends_on: "scan-1" });
+    assert.equal(rows.other.title, "Engineer");
+    assert.equal(rows.other.depends_on, null);
   } finally {
     db.close();
   }

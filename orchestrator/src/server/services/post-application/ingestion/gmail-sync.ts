@@ -16,6 +16,7 @@ import {
   completePostApplicationSyncRun,
   startPostApplicationSyncRun,
 } from "@server/repositories/post-application-sync-runs";
+import { reconcileApplicationFromEmail } from "@server/services/apply/reconcile";
 import { transitionStage } from "@server/services/applicationTracking";
 import { resolveStageTransitionForTarget } from "@server/services/post-application/stage-target";
 import type { PostApplicationRouterStageTarget } from "@shared/types";
@@ -113,6 +114,19 @@ async function createAutoStageEvent(args: {
     },
     { urlPath: "/tracking-inbox" },
   );
+
+  // An application-confirmation email settles an automated application whose outcome was unknown.
+  if (args.stageTarget === "applied") {
+    try {
+      reconcileApplicationFromEmail(args.jobId, args.receivedAt);
+    } catch (error) {
+      // Tracking an email must never fail because of the apply feature.
+      logger.warn("Could not reconcile an application from a confirmation email", {
+        jobId: args.jobId,
+        error: getErrorMessage(error, "Unknown error"),
+      });
+    }
+  }
 
   const transition = resolveStageTransitionForTarget(args.stageTarget);
   if (transition.toStage === "no_change") return;

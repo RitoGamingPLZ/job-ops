@@ -12,8 +12,14 @@ import {
   pipelineRunLimiter,
   validationLimiter,
 } from "./rate-limits";
-import { requireAnyPermissionMiddleware, requirePermissionMiddleware } from "./require-admin";
+import {
+  requireAnyPermissionMiddleware,
+  requirePermissionMiddleware,
+  requireSystemAdminMiddleware,
+} from "./require-admin";
+import { adminApplyRecipesRouter } from "./routes/admin-apply-recipes";
 import { appStatusRouter } from "./routes/app-status";
+import { applyAttemptsRouter } from "./routes/apply-attempts";
 import { authRouter } from "./routes/auth";
 import { authSsoRouter } from "./routes/auth-sso";
 import { backupRouter } from "./routes/backup";
@@ -59,6 +65,7 @@ apiRouter.use(
 apiRouter.use("/manual-jobs", requirePermissionMiddleware("jobs"), outboundFetchLimiter);
 apiRouter.use("/watchlist", requirePermissionMiddleware("watchlist"), outboundFetchLimiter);
 apiRouter.use("/jobs/actions", heavyActionLimiter);
+apiRouter.use("/apply", requirePermissionMiddleware("jobs"), heavyActionLimiter);
 apiRouter.use(
   "/jobs/:id/chat",
   requireAnyPermissionMiddleware("jobs", "inProgress", "resumes"),
@@ -69,6 +76,8 @@ apiRouter.use("/settings/llm-models", validationLimiter);
 apiRouter.use("/app", appStatusRouter);
 apiRouter.use("/billing", billingRouter);
 apiRouter.use("/jobs", jobsRouter);
+apiRouter.use("/apply", applyAttemptsRouter);
+apiRouter.use("/admin/apply-recipes", requireSystemAdminMiddleware, adminApplyRecipesRouter);
 apiRouter.use("/jobs/:id/chat", ghostwriterRouter);
 apiRouter.use("/demo", demoRouter);
 apiRouter.use("/settings", settingsRouter);

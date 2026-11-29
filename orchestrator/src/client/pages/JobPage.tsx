@@ -73,6 +73,7 @@ import { JobDetailsEditDrawer } from "../components/JobDetailsEditDrawer";
 import { type LogEventFormValues, LogEventModal } from "../components/LogEventModal";
 import { getDeleteEventDescription } from "./job/deleteEventDescription";
 import { JobTimeline } from "./job/Timeline";
+import { ApplyPanel } from "./job-page/ApplyPanel";
 import { JobDocumentsPanel } from "./job-page/JobDocumentsPanel";
 import { JobEmailsPanel } from "./job-page/JobEmailsPanel";
 import { JobNotesCard } from "./job-page/JobNotesCard";
@@ -624,6 +625,8 @@ export const JobPage: React.FC = () => {
                   hasNotes={notes.length > 0}
                   navigationState={jobPageNavigationState}
                 />
+
+                <ApplyPanel job={job} />
 
                 <JobBriefPane job={job} />
 

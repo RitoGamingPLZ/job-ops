@@ -14,6 +14,7 @@ import { manifest as jobindexManifest } from "../../../extractors/jobindex/src/m
 import { manifest as jobspyManifest } from "../../../extractors/jobspy/manifest";
 import { createApp } from "./app";
 import { createDurableObjectDrizzleDb, type DurableObjectStorageLike, setDb } from "./db/index";
+import { type ApplyRunner, setRemoteApplyRunner } from "./apply/runner";
 import {
   type DoSqlStorageLike,
   type PortableMigrationResult,
@@ -85,6 +86,7 @@ export interface DurableObjectExpressServerOptions {
   remoteWarmPdf?: RemotePdfWarmer;
   remoteRunContainerExtractor?: RemoteContainerExtractorRunner;
   remoteCareersSite?: RemoteCareersSiteRunner;
+  remoteApply?: ApplyRunner;
 }
 
 interface DurableObjectExpressServer {
@@ -114,6 +116,7 @@ export function createDurableObjectExpressServer(
   setRemotePdfWarmer(options.remoteWarmPdf ?? null);
   setRemoteContainerExtractorRunner(options.remoteRunContainerExtractor ?? null);
   setRemoteCareersSiteRunner(options.remoteCareersSite ?? null);
+  setRemoteApplyRunner(options.remoteApply ?? null);
   setDb(createDurableObjectDrizzleDb(options.storage));
 
   if (options.r2Bucket) {

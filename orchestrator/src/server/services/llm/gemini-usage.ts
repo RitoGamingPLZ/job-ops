@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { logger } from "@infra/logger";
 import { getRequestContext } from "@infra/request-context";
 import { insertGeminiUsage } from "@server/repositories/gemini-usage";
@@ -64,12 +65,49 @@ function estimateCostNanos(
   );
 }
 
+/** The part of a Gemini response that accounting needs: token counts and the model, never content. */
+export interface CollectedGeminiResponse {
+  model: string;
+  baseUrl: string;
+  payload: { modelVersion?: string; usageMetadata?: Record<string, unknown> };
+}
+
+const collector = new AsyncLocalStorage<CollectedGeminiResponse[]>();
+
+/**
+ * Collect the Gemini responses made inside `work` instead of recording them. A stateless worker has
+ * no account or database, so it reports what it used and the app server records it for the caller.
+ */
+export async function collectGeminiResponses<T>(
+  work: () => Promise<T>,
+): Promise<{ result: T; responses: CollectedGeminiResponse[] }> {
+  const responses: CollectedGeminiResponse[] = [];
+  const result = await collector.run(responses, work);
+  return { result, responses };
+}
+
 export async function recordGeminiResponse(args: {
   model: string;
   baseUrl: string;
   payload: unknown;
   jobId?: string;
 }): Promise<void> {
+  const sink = collector.getStore();
+  if (sink) {
+    const response = asRecord(args.payload);
+    const meta = asRecord(response?.usageMetadata);
+    sink.push({
+      model: args.model,
+      baseUrl: args.baseUrl,
+      payload: {
+        ...(typeof response?.modelVersion === "string"
+          ? { modelVersion: response.modelVersion }
+          : {}),
+        ...(meta ? { usageMetadata: meta } : {}),
+      },
+    });
+    return;
+  }
   const context = getRequestContext();
   // Local webhook-triggered pipelines use the default workspace without an account.
   if (!context?.tenantId && !context?.pipelineRunId) return;

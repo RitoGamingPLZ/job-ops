@@ -5,6 +5,13 @@ export const queryKeys = {
     all: ["app"] as const,
     status: () => [...queryKeys.app.all, "status"] as const,
   },
+  apply: {
+    all: ["apply"] as const,
+    latest: (jobId: string) => [...queryKeys.apply.all, "latest", jobId] as const,
+    answers: () => [...queryKeys.apply.all, "answers"] as const,
+    preferences: () => [...queryKeys.apply.all, "preferences"] as const,
+    promotions: () => [...queryKeys.apply.all, "promotions"] as const,
+  },
   auth: {
     all: ["auth"] as const,
     currentUser: () => [...queryKeys.auth.all, "me"] as const,

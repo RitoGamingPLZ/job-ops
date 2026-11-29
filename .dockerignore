@@ -12,6 +12,8 @@
 !orchestrator/dist/pdf-worker/**
 !orchestrator/dist/careers-worker
 !orchestrator/dist/careers-worker/**
+!orchestrator/dist/apply-worker
+!orchestrator/dist/apply-worker/**
 **/*.pyc
 
 # Data (mounted as volume)

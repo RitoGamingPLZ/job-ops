@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   getPostApplicationMessageByExternalId: vi.fn(),
   upsertPostApplicationMessage: vi.fn(),
   transitionStage: vi.fn(),
+  reconcileApplicationFromEmail: vi.fn(),
 }));
 
 vi.mock("@infra/product-analytics", () => ({
@@ -70,6 +71,10 @@ vi.mock("../../applicationTracking", () => ({
   transitionStage: mocks.transitionStage,
 }));
 
+vi.mock("@server/services/apply/reconcile", () => ({
+  reconcileApplicationFromEmail: mocks.reconcileApplicationFromEmail,
+}));
+
 vi.mock("@server/repositories/settings", () => ({
   getSetting: vi.fn().mockResolvedValue(null),
 }));
@@ -115,6 +120,8 @@ describe("gmail sync auto-log idempotency", () => {
       NODE_ENV: "test",
       JOBOPS_APP_MODE: "local",
     };
+    // Each test gets its own database: the previous test closed the shared connection.
+    vi.resetModules();
     await import("@server/db/migrate");
     ({ closeDb } = await import("@server/db"));
 
@@ -237,5 +244,43 @@ describe("gmail sync auto-log idempotency", () => {
 
     expect(mocks.upsertPostApplicationMessage).toHaveBeenCalledTimes(2);
     expect(mocks.transitionStage).toHaveBeenCalledTimes(1);
+    // Only a confirmation email settles an automated application.
+    expect(mocks.reconcileApplicationFromEmail).not.toHaveBeenCalled();
+  });
+
+  describe("an application-confirmation email", () => {
+    const received = Date.parse("2026-11-29T12:00:00.000Z");
+
+    async function ingestConfirmation() {
+      const { runGmailIngestionSync } = await import("./gmail-sync");
+      mocks.getPostApplicationMessageByExternalId.mockResolvedValueOnce(null);
+      mocks.upsertPostApplicationMessage.mockResolvedValueOnce({
+        message: {
+          id: "post-msg-2",
+          matchedJobId: "job-1",
+          processingStatus: "auto_linked",
+          stageTarget: "applied",
+          receivedAt: received,
+        },
+        wasCreated: true,
+        previousProcessingStatus: null,
+        autoLinkTransitioned: true,
+      });
+      return runGmailIngestionSync({ accountKey: "default", maxMessages: 1 });
+    }
+
+    it("settles an application of unknown outcome for the matched job", async () => {
+      await ingestConfirmation();
+      expect(mocks.reconcileApplicationFromEmail).toHaveBeenCalledWith("job-1", received);
+      expect(mocks.transitionStage).toHaveBeenCalledTimes(1);
+    });
+
+    it("never stops the email from being tracked if reconciling fails", async () => {
+      mocks.reconcileApplicationFromEmail.mockImplementationOnce(() => {
+        throw new Error("boom");
+      });
+      await ingestConfirmation();
+      expect(mocks.transitionStage).toHaveBeenCalledTimes(1);
+    });
   });
 });
