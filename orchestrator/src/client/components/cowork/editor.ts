@@ -3,6 +3,9 @@ import {
   includeLibraryItem,
   getItemLines,
   isOnResume,
+  LINE_KINDS,
+  lineKindForSection,
+  PARENT_KIND_FOR_LINE,
   removeFromResume,
   setItemLines,
 } from "@shared/resume-links";
@@ -131,11 +134,10 @@ export function suggestionTarget(
         (row) =>
           row.id === s.libraryId &&
           (s.op === "exclude_library_item" ||
-            (row.kind !== "bullet" && row.kind !== "project_point") ||
+            !LINE_KINDS.includes(row.kind) ||
             library.some(
               (parent) =>
-                parent.id === row.parentId &&
-                parent.kind === (row.kind === "bullet" ? "role" : "project"),
+                parent.id === row.parentId && parent.kind === PARENT_KIND_FOR_LINE[row.kind],
             )),
       )
         ? { old: "" }
@@ -209,7 +211,7 @@ export function suggestionTarget(
           (!library.some(
             (row) =>
               row.id === ref &&
-              row.kind === (s.section === "experience" ? "bullet" : "project_point") &&
+              row.kind === lineKindForSection(s.section) &&
               row.parentId === item.libraryId,
           ) ||
             isOnResume(document, ref))

@@ -503,6 +503,27 @@ function CoworkWorkspace({
       coworkError(failure);
     }
   }
+  /** Read the saved base resume into the candidate library, adding what it has that the library lacks. */
+  async function linkBaseToLibrary() {
+    if (syncing.current || busy) return;
+    syncing.current = true;
+    setBusy(true);
+    try {
+      if (!(await flush())) throw new Error("Save your resume before linking the library.");
+      const result = await api.syncCandidateLibrary();
+      setLibrary((await api.listCandidateLibrary()).items);
+      toast.success(
+        result.created
+          ? `Added ${result.created} new library item${result.created === 1 ? "" : "s"} from the base resume`
+          : "The candidate library already has everything on the base resume",
+      );
+    } catch (failure) {
+      coworkError(failure);
+    } finally {
+      syncing.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
   async function syncLibrary(thisResumeOnly = false) {
     if (syncing.current || busy) throw new Error("A resume action is already running.");
     syncing.current = true;
@@ -1160,6 +1181,17 @@ function CoworkWorkspace({
             onClick={() => void relinkResume()}
           >
             Re-link to library
+          </Button>
+        )}
+        {base && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            title="Add every role, duty, project, skill and education on the base resume to the candidate library"
+            onClick={() => void linkBaseToLibrary()}
+          >
+            Link to library
           </Button>
         )}
         {!base && job && (

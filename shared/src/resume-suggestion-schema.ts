@@ -17,7 +17,7 @@ const sections = [
 ] as const;
 const section = z.enum(sections);
 const lineParent = {
-  section: z.enum(["experience", "projects"]),
+  section: z.enum(["experience", "projects", "education"]),
   itemId: id,
 };
 const lineTarget = { ...lineParent, bulletIndex: index, previousText: text };
@@ -43,7 +43,8 @@ const libraryCreate = z
         message: "Suggestions cannot create contacts",
       });
     }
-    const child = item.kind === "bullet" || item.kind === "project_point";
+    const child =
+      item.kind === "bullet" || item.kind === "project_point" || item.kind === "education_point";
     if (child && !item.parentId) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -454,7 +455,7 @@ export const suggestionProviderJsonSchema = object({
       itemId: nullableString,
       target: object(
         {
-          section: { type: "string", enum: ["experience", "projects"] },
+          section: { type: "string", enum: ["experience", "projects", "education"] },
           itemId: string,
           bulletIndex: { type: "integer" },
           previousText: string,

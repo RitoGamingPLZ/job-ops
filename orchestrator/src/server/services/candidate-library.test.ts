@@ -318,6 +318,56 @@ it("syncs projects and points, preserves structured awards and certificates with
     expect(all.find((item) => item.kind === "project_point")?.parentId).toBe(project?.id);
   });
 });
+it("keeps an education's points as library lines, also moving them out of an older description", async () => {
+  const website = { url: "", label: "" };
+  document.sections.education.items = [
+    {
+      id: "e",
+      hidden: false,
+      school: "Uni",
+      degree: "MSc",
+      area: "AI",
+      grade: "",
+      period: "2020",
+      location: "",
+      website,
+      description: "<p>Distinction</p><ul><li>Dissertation on agents</li></ul>",
+    },
+  ];
+  await scope("tenant-a", async () => {
+    const { listExperienceBullets } = await import("../repositories/experience-bullets");
+    // An older library row still holds its bullets inside the description.
+    const legacy = api.createLibraryItem({
+      kind: "education",
+      text: "BSc",
+      data: {
+        school: "Old Uni",
+        period: "2016",
+        description: "<ul><li>Thesis on search</li></ul>",
+      },
+    });
+    api.syncCandidateLibrary(document);
+    expect(api.syncCandidateLibrary(document).created).toBe(0);
+    const all = await listExperienceBullets(true);
+    expect(all.find((item) => item.id === legacy.id)?.data?.description).toBe("");
+    expect(
+      all
+        .filter((item) => item.kind === "education_point" && item.parentId === legacy.id)
+        .map((item) => item.text),
+    ).toEqual(["Thesis on search"]);
+    const imported = all.find((item) => item.kind === "education" && item.text === "MSc");
+    expect(imported?.data?.description).toBe("<p>Distinction</p>");
+    expect(
+      all
+        .filter((item) => item.kind === "education_point" && item.parentId === imported?.id)
+        .map((item) => item.text),
+    ).toEqual(["Dissertation on agents"]);
+    // Points only belong to an education.
+    expect(() => api.createLibraryItem({ kind: "education_point", text: "x" })).toThrow(
+      "A library point requires its parent",
+    );
+  });
+});
 it("rolls back a library edit when propagation fails", async () => {
   job("ready");
   const { applyLibraryUpdate } = await import("@shared/resume-links");

@@ -42,7 +42,31 @@ export const KIND_SECTION: Partial<Record<CandidateItemKind, string>> = {
 };
 
 /** Library kinds that are lines inside a parent resume item. */
-export const LINE_KINDS: readonly CandidateItemKind[] = ["bullet", "project_point"];
+export const LINE_KINDS: readonly CandidateItemKind[] = [
+  "bullet",
+  "project_point",
+  "education_point",
+];
+
+/** The line kind a parent library kind holds, and the parent kind of each line kind. */
+export const LINE_KIND_FOR_PARENT: Partial<Record<CandidateItemKind, CandidateItemKind>> = {
+  role: "bullet",
+  project: "project_point",
+  education: "education_point",
+};
+export const PARENT_KIND_FOR_LINE: Partial<Record<CandidateItemKind, CandidateItemKind>> = {
+  bullet: "role",
+  project_point: "project",
+  education_point: "education",
+};
+/** The kind of library line kept in a resume section's items. */
+export function lineKindForSection(section: string): CandidateItemKind {
+  return section === "projects"
+    ? "project_point"
+    : section === "education"
+      ? "education_point"
+      : "bullet";
+}
 
 export interface ResumeLine {
   text: string;
@@ -216,6 +240,10 @@ export function isOnResume(doc: ResumeDoc, libraryId: string): boolean {
 function string(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
+/** An education's description holds its prose and its points; the library field is the prose. */
+function proseOf(html: unknown): string {
+  return splitDescription(string(html)).introHtml;
+}
 function equal(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -254,7 +282,8 @@ function fields(item: ExperienceBullet, existingWebsite?: unknown): ResumeItem {
         period: string(data.period),
         area: string(data.area),
         grade: string(data.grade),
-        description: string(data.description),
+        // The library keeps only the prose; an education's points are its own lines.
+        description: proseOf(data.description),
         website,
       };
     case "award":
@@ -315,6 +344,12 @@ export function libraryItemToResumeItem(item: ExperienceBullet): ResumeItem {
           : [],
       };
     case "education":
+      return {
+        ...base,
+        website: { url: "", label: "" },
+        ...derived,
+        bulletRefs: [],
+      };
     case "award":
       return { ...base, website: { url: "", label: "" }, ...derived };
     default:
@@ -336,7 +371,9 @@ export function changedLibraryFields(
   const changed: Record<string, string> = {};
   for (const [field, value] of Object.entries(fields(source))) {
     const plain = (v: unknown) =>
-      field === "description" ? htmlToPlainText(string(v)) : string(v);
+      field === "description"
+        ? htmlToPlainText(source.kind === "education" ? proseOf(v) : string(v))
+        : string(v);
     const [mine, theirs] =
       field === "website"
         ? [(item.website as { url?: unknown } | undefined)?.url, (value as { url: string }).url]
@@ -363,7 +400,15 @@ export function resetEntryFields(
 ): ResumeItem {
   const source = library.find((entry) => entry.id === item.libraryId);
   if (!source || !KIND_SECTION[source.kind]) return item;
-  return { ...item, ...fields(source, item.website) };
+  const reset = fields(source, item.website);
+  // Reset the prose only: the points stay.
+  if (source.kind === "education")
+    reset.description = joinDescription(
+      string(reset.description),
+      getItemLines(item).map((line) => line.text),
+      string(item.description),
+    );
+  return { ...item, ...reset };
 }
 
 // Copy only changed paths; this also visits linked items in custom sections.
@@ -421,9 +466,9 @@ function appendItem(doc: ResumeDoc, kind: CandidateItemKind, item: ResumeItem): 
  * Ticks a library item on (PRD R2):
  * - top-level kind: append its resume item to the end of its section, except
  *   a role goes right after the last experience entry with the same company
- *   (end of its job) when there is one; for role/project also append ALL its
- *   library children as linked lines.
- * - bullet/project_point: append as a linked line to its parent's resume
+ *   (end of its job) when there is one; for role/project/education also append
+ *   ALL its library children as linked lines.
+ * - bullet/project_point/education_point: append as a linked line to its parent's resume
  *   item, adding the parent first (without other children) if missing.
  * No-op when already on the resume. `library` = all library items.
  */
@@ -438,8 +483,7 @@ export function addToResume(
   if (item.kind === "contact") return setContactOnResume(doc, item, true);
   if (LINE_KINDS.includes(item.kind)) {
     const parent = library.find(
-      (value) =>
-        value.id === item.parentId && value.kind === (item.kind === "bullet" ? "role" : "project"),
+      (value) => value.id === item.parentId && value.kind === PARENT_KIND_FOR_LINE[item.kind],
     );
     if (!parent) return doc;
     const next = isOnResume(doc, parent.id)
@@ -452,14 +496,12 @@ export function addToResume(
     );
   }
   let entry = libraryItemToResumeItem(item);
-  if (item.kind === "role" || item.kind === "project") {
+  if (LINE_KIND_FOR_PARENT[item.kind]) {
     entry = setItemLines(
       entry,
       library
         .filter(
-          (child) =>
-            child.parentId === item.id &&
-            child.kind === (item.kind === "role" ? "bullet" : "project_point"),
+          (child) => child.parentId === item.id && child.kind === LINE_KIND_FOR_PARENT[item.kind],
         )
         .sort((a, b) => a.position - b.position)
         .map((child) => ({ text: child.text, ref: child.id })),
@@ -533,11 +575,25 @@ export function applyLibraryUpdate(
     if (item.libraryId === before.id) {
       const previous = fields(before);
       const derived = fields(after, item.website);
+      // An education's description also holds its points; only its prose follows the library.
+      const mine = (key: string) =>
+        before.kind === "education" && key === "description" ? proseOf(item[key]) : item[key];
       const changes = Object.fromEntries(
-        Object.entries(derived).filter(
-          ([key, value]) =>
-            key !== "website" && equal(item[key], previous[key]) && !equal(item[key], value),
-        ),
+        Object.entries(derived)
+          .filter(
+            ([key, value]) =>
+              key !== "website" && equal(mine(key), previous[key]) && !equal(mine(key), value),
+          )
+          .map(([key, value]) => [
+            key,
+            before.kind === "education" && key === "description"
+              ? joinDescription(
+                  string(value),
+                  getItemLines(item).map((line) => line.text),
+                  string(item.description),
+                )
+              : value,
+          ]),
       );
       if (derived.website && item.website && typeof item.website === "object") {
         const current = item.website as Record<string, unknown>;
@@ -629,14 +685,20 @@ export function stampLibraryRefs(
   const stamp = (item: ResumeItem, kind: CandidateItemKind): ResumeItem => {
     let next = item;
     if (!item.libraryId) {
+      // An education's points are its own lines, so only its prose takes part in the match.
+      const folded = (text: string, data: Record<string, unknown> | null) =>
+        foldedLibraryText(
+          kind,
+          text,
+          kind === "education" && data
+            ? { ...data, description: splitDescription(string(data.description)).introHtml }
+            : data,
+        );
       const matches = library.filter(
         (value) =>
           value.kind === kind &&
           (["education", "award", "certification"].includes(kind)
-            ? sameLineText(
-                foldedLibraryText(kind, value.text, value.data),
-                foldedLibraryText(kind, entryText(item, kind), item),
-              )
+            ? sameLineText(folded(value.text, value.data), folded(entryText(item, kind), item))
             : sameLineText(value.text, entryText(item, kind))),
       );
       const match =
@@ -665,7 +727,7 @@ export function stampLibraryRefs(
       }
     }
     if (
-      (kind === "role" || kind === "project") &&
+      LINE_KIND_FOR_PARENT[kind] &&
       library.some((value) => value.id === next.libraryId && value.kind === kind)
     ) {
       let changed = false;
@@ -673,7 +735,7 @@ export function stampLibraryRefs(
         if (line.ref) return line;
         const match = library.find(
           (value) =>
-            value.kind === (kind === "role" ? "bullet" : "project_point") &&
+            value.kind === LINE_KIND_FOR_PARENT[kind] &&
             value.parentId === next.libraryId &&
             sameLineText(value.text, line.text),
         );

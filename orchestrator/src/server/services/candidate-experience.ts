@@ -147,9 +147,13 @@ function renderCandidateExperienceContext(
           .filter(Boolean)
           .join(", ");
         const points =
-          kind === "project"
+          kind === "project" || kind === "education"
             ? library
-                .filter((point) => point.kind === "project_point" && point.parentId === item.id)
+                .filter(
+                  (point) =>
+                    point.kind === (kind === "project" ? "project_point" : "education_point") &&
+                    point.parentId === item.id,
+                )
                 .map((point) => `  - ${compact(point.text)}`)
                 .join("\n")
             : "";

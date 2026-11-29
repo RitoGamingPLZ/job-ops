@@ -515,7 +515,11 @@ export function ResumeEditor({
   }
   function updateBullets(id: string, edit: (lines: ResumeLine[]) => ResumeLine[]) {
     change((next) => {
-      for (const section of [next.sections.experience, next.sections.projects]) {
+      for (const section of [
+        next.sections.experience,
+        next.sections.projects,
+        next.sections.education,
+      ]) {
         const index = section?.items.findIndex((item) => item.id === id) ?? -1;
         if (!section || index < 0) continue;
         const item = section.items[index];
@@ -594,7 +598,12 @@ export function ResumeEditor({
                 kind: "line",
                 libraryId: original.id,
                 target: {
-                  section: original.kind === "project_point" ? "projects" : "experience",
+                  section:
+                    original.kind === "project_point"
+                      ? "projects"
+                      : original.kind === "education_point"
+                        ? "education"
+                        : "experience",
                   itemId,
                   bulletIndex: index,
                   previousText: line.text,
@@ -1058,6 +1067,57 @@ export function ResumeEditor({
                       ×
                     </Button>
                   </div>
+                  {kind === "education" &&
+                    (() => {
+                      const lines = getItemLines(item);
+                      const pointKeys = keyBullets(
+                        item.id,
+                        lines.map((line) => line.text),
+                      );
+                      return lines.length > 0 ? (
+                        <ul className="resume-bullets">
+                          {lines.map((line, i) => (
+                            <li
+                              key={pointKeys[i]}
+                              className={`resume-row resume-bullet ${lineAppearance(line).className ?? ""}`}
+                              title={lineAppearance(line).title}
+                            >
+                              <BulletText
+                                label={`${item.school || "Education"} point ${i + 1}`}
+                                value={line.text}
+                                linked={isLinked(line.ref)}
+                                onChange={(text) => {
+                                  if (!text.trim() && isLinked(line.ref)) return;
+                                  updateBullets(item.id, (current) =>
+                                    current
+                                      .map((old, at) => (at === i ? { ...old, text } : old))
+                                      .filter((old) => old.text.trim()),
+                                  );
+                                }}
+                              />
+                              <div className="resume-tools">
+                                {lineTools(item.id, i, line)}
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  title={`Delete education point ${i + 1}`}
+                                  aria-label={`Delete education point ${i + 1}`}
+                                  onClick={() =>
+                                    isLinked(line.ref)
+                                      ? removeLinked(line.ref)
+                                      : updateBullets(item.id, (current) =>
+                                          current.filter((_, at) => at !== i),
+                                        )
+                                  }
+                                >
+                                  ×
+                                </Button>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null;
+                    })()}
                   {fieldSuggestions(kind, item.id)}
                 </div>
               ),

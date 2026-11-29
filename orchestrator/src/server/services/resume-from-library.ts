@@ -24,6 +24,9 @@ import {
 } from "./resume-shaping";
 import { getWritingStyle } from "./writing-style";
 
+/** Points shown under an education: its projects, thesis and the like. */
+const MAX_EDUCATION_POINTS = 3;
+
 // Reject oversized input before reserving usage; never send contacts, photos or raw data blobs.
 export const LIBRARY_PROMPT_MAX_BYTES = 100_000;
 const GENERATION_INSTRUCTIONS =
@@ -281,54 +284,58 @@ export async function generateResumeFromLibrary(
         jobDescription: job.jobDescription,
       }).language,
     ),
-    library: supplied.map((item) => ({
-      id: item.id,
-      kind: item.kind,
-      text: htmlToPlainText(item.text),
-      ...(["role", "project"].includes(item.kind)
-        ? {
-            intro: promptPlainText(
-              splitDescription(
-                (item.kind === "role"
-                  ? baseRole(item)
-                  : stampedBase.sections.projects.items.find((entry) => entry.libraryId === item.id)
-                )?.description ?? "",
-              ).introHtml,
-            ),
-          }
-        : {}),
-      parentId: item.parentId,
-      // Only meaningful for a duty whose role is in the current base resume.
-      ...(item.kind === "bullet" && currentFor(item.parentId)
-        ? { inBaseResume: inCurrentBase(item) }
-        : {}),
-      // Whitelist facts only. In particular do not serialize arbitrary data, URLs or pictures.
-      data: Object.fromEntries(
-        [
-          "company",
-          "location",
-          "period",
-          "school",
-          "area",
-          "grade",
-          "awarder",
-          "description",
-          "issuer",
-          "date",
-          "keywords",
-        ]
-          .filter((key) => item.data?.[key] !== undefined)
-          .flatMap((key): [string, string | string[]][] => {
-            const value = item.data?.[key];
-            if (key === "keywords" && Array.isArray(value))
-              return [[key, value.filter((word) => typeof word === "string")]];
-            return typeof value === "string"
-              ? [[key, key === "description" ? promptPlainText(value) : htmlToPlainText(value)]]
-              : [];
-          }),
-      ),
-      tags: item.tags,
-    })),
+    library: supplied
+      .filter((item) => item.kind !== "education_point")
+      .map((item) => ({
+        id: item.id,
+        kind: item.kind,
+        text: htmlToPlainText(item.text),
+        ...(["role", "project"].includes(item.kind)
+          ? {
+              intro: promptPlainText(
+                splitDescription(
+                  (item.kind === "role"
+                    ? baseRole(item)
+                    : stampedBase.sections.projects.items.find(
+                        (entry) => entry.libraryId === item.id,
+                      )
+                  )?.description ?? "",
+                ).introHtml,
+              ),
+            }
+          : {}),
+        parentId: item.parentId,
+        // Only meaningful for a duty whose role is in the current base resume.
+        ...(item.kind === "bullet" && currentFor(item.parentId)
+          ? { inBaseResume: inCurrentBase(item) }
+          : {}),
+        // Whitelist facts only. In particular do not serialize arbitrary data, URLs or pictures.
+        data: Object.fromEntries(
+          [
+            "company",
+            "location",
+            "period",
+            "school",
+            "area",
+            "grade",
+            "awarder",
+            "description",
+            "issuer",
+            "date",
+            "keywords",
+          ]
+            .filter((key) => item.data?.[key] !== undefined)
+            .flatMap((key): [string, string | string[]][] => {
+              const value = item.data?.[key];
+              if (key === "keywords" && Array.isArray(value))
+                return [[key, value.filter((word) => typeof word === "string")]];
+              return typeof value === "string"
+                ? [[key, key === "description" ? promptPlainText(value) : htmlToPlainText(value)]]
+                : [];
+            }),
+        ),
+        tags: item.tags,
+      })),
   });
   const template = await getEffectivePromptTemplate("resumeGenerationPromptTemplate");
   // Scraped job descriptions and library facts remain untrusted with any template.
@@ -507,8 +514,18 @@ export async function generateResumeFromLibrary(
     const sections = doc.sections as unknown as Record<string, { items: unknown[] }>;
     sections.experience.items = experience;
     sections.skills.items = skills;
-    sections.education.items = selected("education", selection.educationIds).map(
-      libraryItemToResumeItem,
+    sections.education.items = selected("education", selection.educationIds).map((item) =>
+      setItemLines(
+        libraryItemToResumeItem(item),
+        pickLines(
+          supplied
+            .filter((point) => point.kind === "education_point" && point.parentId === item.id)
+            .sort((a, b) => a.position - b.position),
+          description,
+          MAX_EDUCATION_POINTS,
+          true,
+        ).map((point) => ({ text: point.text, ref: point.id })),
+      ),
     );
     const projectParents = uniqueParents(selection.projects, "project");
     const selectedProjectIds = resolveResumeProjectSelection({

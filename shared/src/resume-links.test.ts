@@ -1030,3 +1030,68 @@ describe("flattenExperienceRoles", () => {
     expect(flattenExperienceRoles(flat)).toBe(flat);
   });
 });
+
+describe("education points", () => {
+  const thesis = row("thesis", "education_point", "Thesis on graph search", {
+    parentId: education.id,
+  });
+  const prize = row("prize", "education_point", "Dean's list", {
+    parentId: education.id,
+    position: 1,
+  });
+  const full = [...library, thesis, prize];
+
+  it("adds an education with all its points, and a single point under its education", () => {
+    const whole = addToResume(document(), education.id, full);
+    const [entry] = entries(whole, "education");
+    expect(getItemLines(entry).map((line) => line.ref)).toEqual(["thesis", "prize"]);
+
+    const single = addToResume(document(), prize.id, full);
+    expect(entries(single, "education")).toHaveLength(1);
+    expect(getItemLines(entries(single, "education")[0]).map((line) => line.ref)).toEqual([
+      "prize",
+    ]);
+    expect(isOnResume(removeFromResume(whole, thesis.id), thesis.id)).toBe(false);
+  });
+
+  it("does not tint an education for carrying points, and follows a library edit to a point", () => {
+    const doc = addToResume(document(), education.id, full);
+    expect(changedLibraryFields(entries(doc, "education")[0], full)).toEqual({});
+    const updated = applyLibraryUpdate(doc, thesis, { ...thesis, text: "Thesis on search" });
+    expect(getItemLines(entries(updated, "education")[0])[0].text).toBe("Thesis on search");
+    // Resetting the entry's fields keeps its points.
+    const reset = resetEntryFields(entries(doc, "education")[0], full);
+    expect(getItemLines(reset)).toHaveLength(2);
+  });
+
+  it("links education points of an unlinked resume by text", () => {
+    const base = document();
+    const doc = {
+      ...base,
+      sections: {
+        ...base.sections,
+        education: {
+          ...base.sections.education,
+          items: [
+            {
+              id: "e1",
+              hidden: false,
+              school: "Example University",
+              degree: "BSc",
+              area: "CS",
+              grade: "First",
+              period: "2016–2020",
+              location: "Toronto",
+              description: "<ul><li>Thesis on graph search</li></ul>",
+              website: { url: "", label: "" },
+            },
+          ],
+        },
+      },
+    } as ResumeDoc;
+    const stamped = stampLibraryRefs(doc, full).doc;
+    const [entry] = entries(stamped, "education");
+    expect(entry.libraryId).toBe("education");
+    expect(getItemLines(entry).map((line) => line.ref)).toEqual(["thesis"]);
+  });
+});

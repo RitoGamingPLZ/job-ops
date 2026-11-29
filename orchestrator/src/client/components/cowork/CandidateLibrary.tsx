@@ -12,6 +12,9 @@ import {
   isContactOnResume,
   isOnResume,
   KIND_SECTION,
+  LINE_KIND_FOR_PARENT,
+  LINE_KINDS,
+  PARENT_KIND_FOR_LINE,
   removeFromResume,
   sameLineText,
   setContactOnResume,
@@ -74,6 +77,7 @@ const TAG_KINDS = new Set<CandidateItemKind>([
   "project",
   "project_point",
   "education",
+  "education_point",
   "award",
   "certification",
 ]);
@@ -85,6 +89,7 @@ const names: Record<CandidateItemKind, string> = {
   project_point: "point",
   skill: "skill group",
   education: "education",
+  education_point: "point",
   award: "award",
   certification: "certification",
 };
@@ -341,12 +346,11 @@ export function CandidateLibrary({
         text: "",
         kind,
         parentId: parentId ?? null,
-        data:
-          kind === "bullet" || kind === "project_point"
-            ? null
-            : kind === "contact"
-              ? { type: "email", value: "" }
-              : { ...companyData },
+        data: LINE_KINDS.includes(kind)
+          ? null
+          : kind === "contact"
+            ? { type: "email", value: "" }
+            : { ...companyData },
         source: "manual",
         position: items.length,
       },
@@ -463,7 +467,7 @@ export function CandidateLibrary({
         ? "Position"
         : kind === "bullet"
           ? "Duty"
-          : kind === "project_point"
+          : kind === "project_point" || kind === "education_point"
             ? "Point"
             : kind === "skill"
               ? "Group name"
@@ -508,7 +512,7 @@ export function CandidateLibrary({
         {!current.companyOnly && kind !== "contact" && (
           <label htmlFor={`${formId}-text`} className={fieldClass}>
             {textLabel}
-            {kind === "bullet" || kind === "project_point" ? (
+            {LINE_KINDS.includes(kind) ? (
               <Textarea
                 id={`${formId}-text`}
                 rows={4}
@@ -653,8 +657,9 @@ export function CandidateLibrary({
     const label = item.kind === "contact" ? String(item.data?.label ?? "").trim() : "";
     const hasTags = TAG_KINDS.has(item.kind);
     const compactRow = hasTags && !isPage;
-    const isLine = item.kind === "bullet" || item.kind === "project_point";
-    const lineSection = item.kind === "bullet" ? KIND_SECTION.role : KIND_SECTION.project;
+    const isLine = LINE_KINDS.includes(item.kind);
+    const lineParent = PARENT_KIND_FOR_LINE[item.kind];
+    const lineSection = lineParent ? KIND_SECTION[lineParent] : undefined;
     const rewordedLine =
       isLine && lineSection
         ? resumeItems(document, lineSection)
@@ -1095,20 +1100,18 @@ export function CandidateLibrary({
                 {items
                   .filter((item) => item.kind === section)
                   .map((item) => {
-                    const points =
-                      section === "project"
-                        ? items.filter(
-                            (child) => child.parentId === item.id && child.kind === "project_point",
-                          )
-                        : [];
+                    const pointKind = LINE_KIND_FOR_PARENT[section];
+                    const points = pointKind
+                      ? items.filter(
+                          (child) => child.parentId === item.id && child.kind === pointKind,
+                        )
+                      : [];
                     return (
                       <div key={item.id} className={isPage ? "border-t py-1.5" : "border-t pt-1"}>
                         <div className="flex items-start gap-1">
                           <div className="min-w-0 flex-1">{row(item)}</div>
-                          {section === "project" && (
-                            <div className="mt-0.5 shrink-0">
-                              {addButton("project_point", item.id)}
-                            </div>
+                          {pointKind && (
+                            <div className="mt-0.5 shrink-0">{addButton(pointKind, item.id)}</div>
                           )}
                         </div>
                         {points.length > 0 && (
