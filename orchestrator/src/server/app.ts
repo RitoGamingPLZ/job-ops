@@ -272,6 +272,7 @@ export function createAuthGuard() {
     if (normalizedPath.startsWith("/api/auth/sso/")) return true;
     if (normalizedPath.startsWith("/api/workspaces")) return true;
     if (normalizedPath === "/api/settings/codex-auth") return true;
+    if (normalizedPath.startsWith("/api/settings/gemini-usage")) return true;
     return false;
   }
 

@@ -130,6 +130,123 @@ async function assertScoringSettingsIsolation(
   }
 }
 
+async function assertGeminiUsageIsolation(
+  baseUrl: string,
+  ownerToken: string,
+  otherToken: string,
+  hosted: boolean,
+) {
+  const { runWithRequestContext } = await import("@infra/request-context");
+  const { LlmService } = await import("@server/services/llm/service");
+  const { recordGeminiResponse } = await import("@server/services/llm/gemini-usage");
+  const claims = (token: string) =>
+    JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()) as {
+      tenantId: string;
+      userId: string;
+    };
+  const owner = claims(ownerToken);
+  const other = claims(otherToken);
+  expect(owner.tenantId === other.tenantId).toBe(hosted);
+
+  const service = new LlmService({
+    provider: "gemini",
+    apiKey: "synthetic-gemini-key",
+    allowEnvironmentCredentials: false,
+  });
+  const usageMetadata = {
+    promptTokenCount: 1_000,
+    cachedContentTokenCount: 200,
+    candidatesTokenCount: 50,
+    thoughtsTokenCount: 50,
+    totalTokenCount: 1_100,
+  };
+  const payload = { modelVersion: "gemini-3.1-flash-lite", usageMetadata };
+  const http = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json(payload))
+    .mockResolvedValueOnce(
+      Response.json({
+        ...payload,
+        candidates: [{ content: { parts: [{ text: '{"result":"ok"}' }] } }],
+      }),
+    );
+  try {
+    const result = await runWithRequestContext(owner, () =>
+      service.callJson({
+        model: "google/gemini-flash-lite-latest",
+        messages: [{ role: "user", content: "Test message" }],
+        jsonSchema: {
+          name: "test",
+          schema: {
+            type: "object",
+            properties: { result: { type: "string" } },
+            required: ["result"],
+            additionalProperties: false,
+          },
+        },
+        maxRetries: 1,
+        retryDelayMs: 1,
+      }),
+    );
+    expect(result).toEqual({ success: true, data: { result: "ok" } });
+    expect(http).toHaveBeenCalledTimes(2);
+  } finally {
+    http.mockRestore();
+  }
+  const recordUnpricedResponse = () =>
+    recordGeminiResponse({
+      model: "gemini-unpriced",
+      baseUrl: "https://generativelanguage.googleapis.com",
+      payload: { usageMetadata: { totalTokenCount: 500 } },
+    });
+  await runWithRequestContext(other, recordUnpricedResponse);
+  if (!hosted) {
+    await runWithRequestContext(
+      { userId: owner.userId, tenantId: other.tenantId },
+      recordUnpricedResponse,
+    );
+  }
+
+  const request = (token: string, path: string) =>
+    fetch(`${baseUrl}/api/settings/gemini-usage${path}`, {
+      headers: { ...authHeaders(token), "x-request-id": "gemini-usage-test" },
+    });
+  const personal = await request(ownerToken, "?days=7");
+  expect(personal.status).toBe(200);
+  expect(personal.headers.get("cache-control")).toBe("no-store");
+  expect(personal.headers.get("x-request-id")).toBe("gemini-usage-test");
+  const body = await personal.json();
+  expect(body.meta.requestId).toBe("gemini-usage-test");
+  expect(body.data.totals).toEqual({
+    responses: 2,
+    tokens: 2_200,
+    responsesWithTokens: 2,
+    estimatedCostUsd: 0.00071,
+    pricedResponses: 2,
+  });
+  expect(body.data.daily).toHaveLength(7);
+  expect(body.data.daily[0].responses).toBe(0);
+  expect(body.data.daily[6].responses).toBe(2);
+  expect(body.data.models).toEqual([{ model: "gemini-3.1-flash-lite", ...body.data.totals }]);
+  expect((await (await request(otherToken, "")).json()).data.totals).toMatchObject({
+    responses: 1,
+    tokens: 500,
+    pricedResponses: 0,
+  });
+  expect((await request(otherToken, "/global")).status).toBe(403);
+  expect((await request(ownerToken, "?days=999")).status).toBe(400);
+  if (!hosted) {
+    const global = await request(ownerToken, "/global");
+    expect(global.status).toBe(200);
+    expect((await global.json()).data.totals).toMatchObject({
+      responses: 4,
+      tokens: 3_200,
+      estimatedCostUsd: 0.00071,
+      pricedResponses: 2,
+    });
+  }
+}
+
 async function assertCoworkIsolation(baseUrl: string, ownerToken: string, otherToken: string) {
   const job = await importManualJob(baseUrl, ownerToken, "Private co-work role");
   const { buildDefaultResumeDocument } = await import("@server/services/resume-document/document");
@@ -232,6 +349,22 @@ describe("Tenant isolation", () => {
     });
     expect(created.status).toBe(201);
     await assertScoringSettingsIsolation(owner, await login(baseUrl, "adam", "adam-secret"), false);
+  });
+
+  it("isolates Gemini usage by workspace and restricts global totals to admins", async () => {
+    const owner = await login(baseUrl, "admin", "secret");
+    const created = await fetch(`${baseUrl}/api/workspaces/users`, {
+      method: "POST",
+      headers: authHeaders(owner),
+      body: JSON.stringify({ username: "adam", displayName: "Adam", password: "adam-secret" }),
+    });
+    expect(created.status).toBe(201);
+    await assertGeminiUsageIsolation(
+      baseUrl,
+      owner,
+      await login(baseUrl, "adam", "adam-secret"),
+      false,
+    );
   });
 
   it("isolates experience bullets and job resumes between private workspaces", async () => {
@@ -429,6 +562,15 @@ describe("Hosted current-user isolation", () => {
 
   it("isolates saved scoring settings and BYOK credentials between hosted users sharing a tenant", async () => {
     await assertScoringSettingsIsolation(
+      await signup(baseUrl, "alice", "alice-secret"),
+      await signup(baseUrl, "bob", "bob-secret"),
+      true,
+    );
+  });
+
+  it("isolates Gemini usage between hosted users sharing a tenant", async () => {
+    await assertGeminiUsageIsolation(
+      baseUrl,
       await signup(baseUrl, "alice", "alice-secret"),
       await signup(baseUrl, "bob", "bob-secret"),
       true,
