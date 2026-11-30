@@ -2,7 +2,7 @@ import { AppError, conflict, notFound, tooManyRequests, unprocessableEntity } fr
 import { getBlobStore } from "@infra/blob-store";
 import { logger } from "@infra/logger";
 import { getRequestContext, runWithRequestContext } from "@infra/request-context";
-import { detectApplyTarget, firstApplyTarget, type ApplyTarget } from "@server/apply/platforms";
+import { detectApplyTarget, type ApplyTarget } from "@server/apply/platforms";
 import { getApplyRunner } from "@server/apply/runner";
 import { type ApplyValues, profileValues } from "@server/apply/values";
 import {
@@ -49,6 +49,7 @@ import type {
   ApplicationReviewReason,
   Job,
 } from "@shared/types";
+import { resolveApplyTarget } from "./targets";
 
 /**
  * The life of one automated application. The browser is stateless, so everything that matters is
@@ -165,25 +166,6 @@ async function loadJob(row: AttemptRow): Promise<Job> {
   const job = await jobsRepo.getJobById(row.jobId);
   if (!job) throw notFound("Job not found");
   return job;
-}
-
-async function resolveTarget(job: Job, requestId: string | undefined): Promise<ApplyTarget | null> {
-  const urls = [job.applicationLink, job.jobUrlDirect, job.jobUrl].filter(
-    (url): url is string => typeof url === "string" && url.length > 0,
-  );
-  for (const url of urls) {
-    const target = detectApplyTarget(url);
-    if (target) return target;
-  }
-  // The company's own page may link out to a supported form.
-  const runner = await getApplyRunner();
-  if (!runner) return null;
-  for (const url of [...new Set(urls)].slice(0, 2)) {
-    const links = await runner.findLinks(url, { signal: AbortSignal.timeout(50_000), requestId });
-    const target = links ? firstApplyTarget(links) : null;
-    if (target) return target;
-  }
-  return null;
 }
 
 function safeFileName(name: string | undefined): string {
@@ -308,15 +290,17 @@ async function fillAttempt(attemptId: string): Promise<void> {
     });
     return;
   }
-  const target = await resolveTarget(job, requestId);
+  const target =
+    detectApplyTarget(row.applyUrl) ?? (await resolveApplyTarget(job, runner, requestId));
   if (!target) {
     settle(row, "failed", {
       errorCode: "unsupported_platform",
       errorMessage:
-        "This job's application form is not supported yet. Apply on the company's site.",
+        "We couldn't identify a matching supported application form. Find the posting on the company's careers site and apply there.",
     });
     return;
   }
+  if (getApplicationAttemptRow(row.id)?.status !== "running") return;
   updateApplicationAttempt(row.id, { platform: target.platform, applyUrl: target.applyUrl });
 
   const { values, llm, generation } = await gatherValues(job);

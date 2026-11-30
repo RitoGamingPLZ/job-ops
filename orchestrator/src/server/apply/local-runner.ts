@@ -24,9 +24,9 @@ export const localApplyRunner: ApplyRunner = {
         : { kind: "failed", message: "The application form could not be processed." };
     }
   },
-  async findLinks(url, { signal }) {
+  async findLinks(url, { signal, jobTitle }) {
     try {
-      return await findApplicationLinks(url, signal);
+      return await findApplicationLinks(url, signal, jobTitle);
     } catch {
       signal.throwIfAborted();
       return null;

@@ -56,7 +56,7 @@ declare module "*do-entry.mjs" {
       ): Promise<{ kind: string; [key: string]: unknown }>;
       findLinks(
         url: string,
-        options: { signal: AbortSignal; requestId?: string },
+        options: { signal: AbortSignal; requestId?: string; jobTitle?: string },
       ): Promise<string[] | null>;
     };
     remoteRunContainerExtractor?: (request: RemoteContainerExtractorRequest) => Promise<{

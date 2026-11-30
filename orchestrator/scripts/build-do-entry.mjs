@@ -45,6 +45,8 @@ const NATIVE_ONLY_PACKAGES = [
   "better-sqlite3",
   "playwright",
   "playwright-core",
+  "playwright-extra",
+  "puppeteer-extra-plugin-stealth",
   "rebrowser-playwright",
   "pdf-parse",
   "pdfjs-dist",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectApplyTarget, firstApplyTarget, isPlatformHost, isSupportHost } from "./platforms";
+import { detectApplyTarget, isPlatformHost, isSupportHost } from "./platforms";
 import { profileValues, resolveSource } from "./values";
 
 describe("detectApplyTarget", () => {
@@ -26,14 +26,16 @@ describe("detectApplyTarget", () => {
     expect(detectApplyTarget(null)).toBeNull();
   });
 
-  it("picks the first supported link from a careers page", () => {
-    expect(
-      firstApplyTarget([
-        "https://acme.com/about",
-        "https://jobs.lever.co/acme/1",
-        "https://jobs.ashbyhq.com/a/2",
-      ])?.platform,
-    ).toBe("lever");
+  it("recognizes a specific Greenhouse form and rejects generic boards and widgets", () => {
+    expect(detectApplyTarget("https://boards.greenhouse.io/acme")).toBeNull();
+    expect(detectApplyTarget("https://boards.greenhouse.io/embed/job_board?for=acme")).toBeNull();
+    expect(detectApplyTarget("https://boards.greenhouse.io/embed/job_app?for=acme")).toBeNull();
+    const embedded = "https://boards.greenhouse.io/embed/job_app?for=acme&token=4001";
+    expect(detectApplyTarget(embedded)?.applyUrl).toBe(embedded);
+    expect(detectApplyTarget("https://boards.greenhouse.io/4001")?.platform).toBe("greenhouse");
+    expect(detectApplyTarget("https://boards.greenhouse.io/acme?gh_jid=4001")?.platform).toBe(
+      "greenhouse",
+    );
   });
 
   it("allows only listed hosts", () => {

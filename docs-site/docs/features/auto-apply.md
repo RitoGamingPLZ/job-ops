@@ -7,7 +7,7 @@ sidebar_position: 15
 
 ## What it is
 
-**Apply for me** opens a job's application form in a browser on the server, fills it in from your resume and saved answers, and sends it after you approve. It works on forms hosted by **Greenhouse**, **Lever** and **Ashby**, whether the job links to them directly or the company's own page links out to one.
+**Apply for me** opens a job's application form in a browser on the server, fills it in from your resume and saved answers, and sends it after you approve. It works on forms hosted by **Greenhouse**, **Lever** and **Ashby**.
 
 It never solves CAPTCHAs, never creates accounts for you, and never sends an application you have not chosen to apply for.
 
@@ -48,6 +48,8 @@ When none of these apply, the application is submitted without a stop.
 ## Defaults and limits
 
 - Supported: Greenhouse, Lever and Ashby forms. Other sites show "not supported yet" with a link to apply by hand.
+- Apply prefers a direct Greenhouse posting when the job has one. For jobs imported from another board, it can look for the employer's posting on its careers site or Greenhouse board. Greenhouse board matches use the saved job title and location when available. If several postings match, Apply stops so you can choose the right one yourself.
+- The hosted Cloudflare container uses Playwright Chromium with the stealth plugin enabled. If a site shows a CAPTCHA or asks you to sign in, finish on the company's site.
 - One application at a time per job, and up to 20 applications per 24 hours.
 - A job needs a generated resume before you can apply.
 - If a form asks for a cover letter file and you have none, one is written for the job as a plain-text file. You read and can edit it at review, and it is uploaded exactly as you approved. Because it is written for you, those applications are always reviewed. A cover letter file you already have is used as is.
@@ -61,7 +63,7 @@ When none of these apply, the application is submitted without a stop.
 
 **"The site needs a CAPTCHA"** Sites decide when to show a CAPTCHA. Open the application and finish it yourself.
 
-**"This job's application form is not supported yet"** The job does not link to a Greenhouse, Lever or Ashby form. Apply on the company's site.
+**"We couldn't identify a matching supported application form"** Open the employer's careers site and find the posting by title and location. Apply there or use the direct Greenhouse, Lever or Ashby posting URL on the job.
 
 **It keeps asking me to review** Review is expected the first time you apply through a form, whenever a run learned something new, and whenever something was written for you (a cover letter, for example). Once two applications through a form have been confirmed and nothing new or written is involved, later applications through it are submitted without a stop. You can also turn review on for every application in Settings → Application Answers.
 

@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { chromium } from "playwright";
+import { launchChromium } from "@infra/launch-chromium";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromiumExecutablePath } from "../../watchlist/careers-site/fetch";
 import { executeApply } from "../executor";
@@ -110,7 +110,7 @@ describe.skipIf(!executablePath)("submitting a real form in a real browser", () 
   };
 
   async function inFreshBrowser<T>(work: (page: PlaywrightApplyPage) => Promise<T>): Promise<T> {
-    const browser = await chromium.launch({
+    const browser = await launchChromium({
       executablePath: executablePath as string,
       headless: true,
     });

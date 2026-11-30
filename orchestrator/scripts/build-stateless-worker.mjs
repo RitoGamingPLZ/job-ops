@@ -85,7 +85,14 @@ export async function buildStatelessWorker({ entry, outFile }) {
     tsconfig: resolve(orchestratorDir, "tsconfig.json"),
     // Packages with native parts, dynamic requires or large binaries stay on disk: the image
     // already has them installed next to the orchestrator.
-    external: ["jsdom", "playwright", "playwright-core", "camoufox-js"],
+    external: [
+      "jsdom",
+      "playwright",
+      "playwright-core",
+      "playwright-extra",
+      "puppeteer-extra-plugin-stealth",
+      "camoufox-js",
+    ],
     banner: {
       js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);',
     },

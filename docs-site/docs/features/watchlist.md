@@ -159,6 +159,8 @@ JobOps uses the source adapter's canonical source key plus the external job ID a
 
 Company careers sites without a known job-board API are read with a browser. When a company is on Greenhouse, JobOps uses that board's API instead. Otherwise, the first check of a new site learns how to read it, which takes a minute or two. On the hosted Cloudflare deployment the browser runs in the scraper container, which also has to start on first use. Click **Check this source again** after a minute.
 
+The hosted container runs Playwright Chromium with the stealth plugin enabled. The crawler identifies itself as JobOps when it fetches pages and reports sites that still block access.
+
 ### A careers site has no search filters
 
 Filters are offered only after JobOps has verified them. A saved source is scanned automatically; the card shows a loader while it runs. If it then shows no keyword or choice inputs, the board either has none JobOps could verify or needs button clicks or scrolling to search. If the card says the last scan did not finish, click **Scan again** (this can use your LLM connection if the site is not a simple sitemap board). Otherwise paste a URL that already contains the board's own filter parameters.

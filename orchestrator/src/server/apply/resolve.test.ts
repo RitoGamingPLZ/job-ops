@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { applicationLinksIn } from "./resolve";
+import { describe, expect, it, vi } from "vitest";
+import { loadPage } from "../watchlist/careers-site/fetch";
+import { applicationLinksIn, findApplicationLinks } from "./resolve";
+
+vi.mock("../watchlist/careers-site/fetch", () => ({ loadPage: vi.fn() }));
 
 describe("applicationLinksIn", () => {
   const page = "https://acme.com/careers/engineer";
@@ -34,5 +37,54 @@ describe("applicationLinksIn", () => {
       (_, index) => `<a href="https://jobs.lever.co/acme/${index}">x</a>`,
     ).join("");
     expect(applicationLinksIn(many, page)).toHaveLength(10);
+  });
+});
+
+describe("findApplicationLinks", () => {
+  const home = "https://acme.example/";
+  const careers = "https://jobs.acme.example/careers";
+  const posting = "https://jobs.acme.example/careers/engineer";
+  const greenhouse = "https://boards.greenhouse.io/acme/jobs/42";
+
+  function pages(html: Record<string, string>) {
+    vi.mocked(loadPage).mockReset();
+    vi.mocked(loadPage).mockImplementation(async (url) => ({
+      url,
+      html: html[url] ?? "",
+      status: html[url] ? 200 : 404,
+    }));
+  }
+
+  it("follows the employer's careers link and opens the posting with the requested title", async () => {
+    pages({
+      [home]: `<a href="${careers}">Careers</a>`,
+      [careers]: `<a href="/careers/other">Product Engineer</a><a href="${posting}">Engineer</a>`,
+      [posting]: `<a href="${greenhouse}">Apply</a>`,
+    });
+    const links = await findApplicationLinks(home, new AbortController().signal, "Engineer");
+    expect(links).toContain(greenhouse);
+    expect(loadPage).not.toHaveBeenCalledWith(
+      "https://jobs.acme.example/careers/other",
+      expect.anything(),
+    );
+  });
+
+  it("returns the board reference for an embedded Greenhouse directory", async () => {
+    pages({
+      [careers]: '<script src="https://boards.greenhouse.io/embed/job_board/js?for=acme"></script>',
+    });
+    await expect(
+      findApplicationLinks(careers, new AbortController().signal, "Engineer"),
+    ).resolves.toEqual(["https://job-boards.greenhouse.io/acme"]);
+  });
+
+  it("stops when multiple employer posting links have the same title", async () => {
+    pages({
+      [careers]: '<a href="/jobs/1">Engineer</a><a href="/jobs/2">Engineer</a>',
+    });
+    await expect(
+      findApplicationLinks(careers, new AbortController().signal, "Engineer"),
+    ).resolves.toEqual([]);
+    expect(vi.mocked(loadPage).mock.calls.map(([url]) => url)).toEqual([careers, careers]);
   });
 });

@@ -1,7 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { launchChromium } from "@infra/launch-chromium";
 import { isPrivateAddress } from "@infra/safe-fetch";
-import { chromium } from "playwright";
 import { chromiumExecutablePath } from "../../watchlist/careers-site/fetch";
 import type { ApplyPage } from "../page";
 import { decideRequest } from "./network-policy";
@@ -18,7 +18,7 @@ export async function withApplyBrowser<T>(
   signal: AbortSignal,
   work: (page: ApplyPage) => Promise<T>,
 ): Promise<T> {
-  const browser = await chromium.launch({
+  const browser = await launchChromium({
     executablePath: await chromiumExecutablePath(),
     headless: true,
     args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],

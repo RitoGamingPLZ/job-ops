@@ -241,8 +241,14 @@ export class AppStore extends DurableObject<Env> {
             message: data.message ?? "The application form could not be processed.",
           };
         },
-        findLinks: async (url, { signal, requestId }) => {
-          const reply = await this.callApplyContainer("resolve", { url }, url, signal, requestId);
+        findLinks: async (url, { signal, requestId, jobTitle }) => {
+          const reply = await this.callApplyContainer(
+            "resolve",
+            { url, jobTitle },
+            url,
+            signal,
+            requestId,
+          );
           if (reply.kind === "unavailable") return null;
           const data = reply.data as { kind?: string; links?: unknown };
           return data.kind === "links" && Array.isArray(data.links)

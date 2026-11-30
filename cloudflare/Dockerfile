@@ -109,6 +109,7 @@ FROM runtime-node-deps AS production
 # `--with-deps` also installs the system libraries it needs, which is why it runs in this stage.
 # The crawler finds the browser through PLAYWRIGHT_BROWSERS_PATH (see careers-site/fetch.ts).
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+ENV JOBOPS_PLAYWRIGHT_STEALTH=1
 RUN npx playwright install --with-deps chromium-headless-shell \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* /root/.npm
 

@@ -9,7 +9,8 @@ import { isIP } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isPrivateAddress } from "@infra/safe-fetch";
-import { type Browser, type BrowserContext, chromium } from "playwright";
+import { launchChromium } from "@infra/launch-chromium";
+import type { Browser, BrowserContext } from "playwright";
 import { type LoadedPage, SiteBlockedError } from "./types";
 
 const USER_AGENT = "job-ops-crawler/1.0 (+https://github.com/DaKheera47/job-ops)";
@@ -382,7 +383,7 @@ async function getBrowser(): Promise<Browser> {
   if (!sharedBrowser) {
     const pending = (async () => {
       const executablePath = await chromiumExecutablePath();
-      const browser = await chromium.launch({
+      const browser = await launchChromium({
         executablePath,
         headless: true,
         args: [

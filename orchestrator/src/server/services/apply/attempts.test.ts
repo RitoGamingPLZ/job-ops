@@ -77,6 +77,8 @@ describe("automated applications", () => {
   const requests: ApplyRunRequest[] = [];
   let script: (request: ApplyRunRequest) => Promise<ApplyRunOutcome> | ApplyRunOutcome;
   const transitionStage = vi.fn();
+  const findLinks = vi.fn();
+  const getJobsFromBoard = vi.fn();
   const stored = new Map<string, Uint8Array>();
   let jobId: string;
 
@@ -103,6 +105,8 @@ describe("automated applications", () => {
     ({ db, schema } = await database.open());
     requests.length = 0;
     transitionStage.mockReset();
+    findLinks.mockReset().mockResolvedValue(null);
+    getJobsFromBoard.mockReset().mockResolvedValue({ jobs: [] });
     stored.clear();
     script = () => ok(result());
     vi.doMock("../../apply/runner", () => ({
@@ -111,8 +115,12 @@ describe("automated applications", () => {
           requests.push(request);
           return script(request);
         },
-        findLinks: async () => null,
+        findLinks,
       }),
+    }));
+    vi.doMock("@career-boards/greenhouse", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("@career-boards/greenhouse")>()),
+      getJobsFromBoard,
     }));
     vi.doMock("@server/services/applicationTracking", () => ({ transitionStage }));
     vi.doMock("@server/services/profile", () => ({
@@ -164,6 +172,7 @@ describe("automated applications", () => {
 
   afterEach(async () => {
     vi.doUnmock("../../apply/runner");
+    vi.doUnmock("@career-boards/greenhouse");
     await database.close();
   });
 
@@ -444,6 +453,72 @@ describe("automated applications", () => {
     const attempt = await asUser(() => service.startApplication(job.id));
     const row = await until(attempt.id, ["failed"]);
     expect(row.errorCode).toBe("unsupported_platform");
+    expect(requests).toHaveLength(0);
+  });
+
+  it("fills the matching employer Greenhouse posting without opening the aggregator", async () => {
+    const aggregator = "https://board.example/listing/123";
+    const employer = "https://acme.example/careers";
+    const job = await asUser(() =>
+      jobsRepo.createJob({
+        source: "manual",
+        title: "Engineer",
+        employer: "Acme",
+        employerUrl: employer,
+        jobUrl: aggregator,
+        applicationLink: aggregator,
+        location: "Toronto, ON",
+      }),
+    );
+    findLinks.mockResolvedValue(["https://job-boards.greenhouse.io/acme"]);
+    getJobsFromBoard.mockResolvedValue({
+      jobs: [
+        {
+          title: "Engineer",
+          externalId: "2",
+          locationText: "London",
+          jobUrl: "https://boards.greenhouse.io/acme/jobs/2",
+        },
+        { title: "Engineer", externalId: "1", locationText: "Toronto, ON", jobUrl: JOB_URL },
+      ],
+    });
+
+    await expect(
+      asUser(() => service.startApplication(job.id), "user-1", "other-tenant"),
+    ).rejects.toThrow("Job not found");
+    expect(findLinks).not.toHaveBeenCalled();
+    expect(getJobsFromBoard).not.toHaveBeenCalled();
+
+    const attempt = await asUser(() => service.startApplication(job.id));
+    const row = await until(attempt.id, ["awaiting_approval"]);
+    expect(row.applyUrl).toBe(JOB_URL);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].entryUrl).toBe(JOB_URL);
+    expect(findLinks).toHaveBeenCalledExactlyOnceWith(
+      employer,
+      expect.objectContaining({ jobTitle: "Engineer", requestId: "req-1" }),
+    );
+  });
+
+  it("stops before starting the browser when two official postings match", async () => {
+    const job = await asUser(() =>
+      jobsRepo.createJob({
+        source: "manual",
+        title: "Engineer",
+        employer: "Acme",
+        jobUrl: "https://board.example/listing/123",
+        employerUrl: "https://job-boards.greenhouse.io/acme",
+      }),
+    );
+    getJobsFromBoard.mockResolvedValue({
+      jobs: [
+        { title: "Engineer", externalId: "1", jobUrl: JOB_URL },
+        { title: "Engineer", externalId: "2", jobUrl: "https://boards.greenhouse.io/acme/jobs/2" },
+      ],
+    });
+
+    const attempt = await asUser(() => service.startApplication(job.id));
+    expect((await until(attempt.id, ["failed"])).errorCode).toBe("unsupported_platform");
     expect(requests).toHaveLength(0);
   });
 

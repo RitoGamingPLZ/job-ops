@@ -68,17 +68,17 @@ export function detectApplyTarget(value: string | null | undefined): ApplyTarget
     const base = `${origin}/${parts[0]}/${parts[1]}`;
     return { platform, host: url.hostname, applyUrl: `${base}/application` };
   }
+  const isPosting =
+    /^\/(?:[\w-]+\/jobs\/)?\d+\/?$/.test(url.pathname) ||
+    (/^\/[\w-]+\/?$/.test(url.pathname) && /^\d+$/.test(url.searchParams.get("gh_jid") ?? ""));
+  const board = url.searchParams.get("for");
+  const isEmbeddedForm =
+    /^\/(?:embed\/)?job_app\/?$/.test(url.pathname) &&
+    (!board || /^[\w-]+$/.test(board)) &&
+    /^\d+$/.test(url.searchParams.get("token") ?? "");
+  if (!isPosting && !isEmbeddedForm) return null;
   url.hash = "";
   return { platform, host: url.hostname, applyUrl: url.href };
-}
-
-/** First link on a list that points at a supported platform's posting. */
-export function firstApplyTarget(links: string[]): ApplyTarget | null {
-  for (const link of links) {
-    const target = detectApplyTarget(link);
-    if (target) return target;
-  }
-  return null;
 }
 
 /** Hosts the browser may navigate to or send form data to during an attempt. */

@@ -164,7 +164,10 @@ export type ApplyRunResponse = {
   usage?: CollectedGeminiResponse[];
 };
 
-export const applyResolveRequestSchema = z.object({ url: z.string().url().max(2000) });
+export const applyResolveRequestSchema = z.object({
+  url: z.string().url().max(2000),
+  jobTitle: z.string().max(300).optional(),
+});
 
 /** Pick the recipe for the form the browser found, from what the server sent for the host. */
 export function recipeResolver(recipes: ApplyRunRequest["recipes"]) {

@@ -21,10 +21,10 @@ export interface ApplyRunner {
     request: ApplyRunRequest,
     options: { signal: AbortSignal; routeKey: string; requestId?: string },
   ): Promise<ApplyRunOutcome>;
-  /** Supported application links on a company's own posting page; null when the browser is unavailable. */
+  /** Discover form or Greenhouse board links. With a title, look for that posting on the careers site. */
   findLinks(
     url: string,
-    options: { signal: AbortSignal; requestId?: string },
+    options: { signal: AbortSignal; requestId?: string; jobTitle?: string },
   ): Promise<string[] | null>;
 }
 

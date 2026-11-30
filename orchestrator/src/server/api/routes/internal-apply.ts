@@ -53,6 +53,7 @@ internalApplyRouter.post(
       const links = await findApplicationLinks(
         parsed.data.url,
         AbortSignal.timeout(RESOLVE_TIMEOUT_MS),
+        parsed.data.jobTitle,
       );
       ok(res, { kind: "links", links });
     } catch {
