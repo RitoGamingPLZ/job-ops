@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { db, schema } from "@server/db";
 import { getRequiredUserScope, requiredUserScopeFilter } from "@server/tenancy/private-scope";
-import type {
-  ApplicationAnswerEntry,
-  ApplicationAttempt,
-  ApplicationAttemptStatus,
-  ApplicationMissingField,
-  ApplicationReviewReason,
+import {
+  APPLICATION_TRACE_CODES,
+  type ApplicationAnswerEntry,
+  type ApplicationAttempt,
+  type ApplicationAttemptStatus,
+  type ApplicationMissingField,
+  type ApplicationReviewReason,
+  type ApplicationTraceEntry,
 } from "@shared/types";
 import { and, desc, eq, gte, inArray } from "drizzle-orm";
 
@@ -33,7 +35,38 @@ function parseJson<T>(value: string | null, fallback: T): T {
   }
 }
 
+function getApplicationTrace(attemptId: string): ApplicationTraceEntry[] {
+  return db
+    .select({
+      seq: applicationAttemptSteps.seq,
+      action: applicationAttemptSteps.action,
+      stepIndex: applicationAttemptSteps.stepIndex,
+    })
+    .from(applicationAttemptSteps)
+    .innerJoin(applicationAttempts, eq(applicationAttempts.id, applicationAttemptSteps.attemptId))
+    .where(
+      and(
+        requiredUserScopeFilter(applicationAttempts),
+        eq(applicationAttemptSteps.attemptId, attemptId),
+        inArray(applicationAttemptSteps.action, APPLICATION_TRACE_CODES),
+      ),
+    )
+    .orderBy(desc(applicationAttemptSteps.seq))
+    .limit(100)
+    .all()
+    .reverse()
+    .map(({ seq, action, stepIndex }) => ({
+      seq,
+      code: action as ApplicationTraceEntry["code"],
+      ...(stepIndex >= 0 ? { stepIndex } : {}),
+    }));
+}
+
 export function toApplicationAttempt(row: AttemptRow): ApplicationAttempt {
+  const trace = getApplicationTrace(row.id);
+  if (trace.length === 0 && row.errorCode === "unsupported_platform") {
+    trace.push({ seq: 0, code: "form_not_found" });
+  }
   return {
     id: row.id,
     jobId: row.jobId,
@@ -47,6 +80,7 @@ export function toApplicationAttempt(row: AttemptRow): ApplicationAttempt {
     blockers: parseJson(row.blockersJson, []),
     errorCode: row.errorCode,
     errorMessage: row.errorMessage,
+    trace,
     hasScreenshot: Boolean(row.screenshotKey),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -148,9 +182,21 @@ export function transitionApplicationAttempt(
   return moved.changes > 0;
 }
 
-/** Replace the step log of an attempt. Rows hold actions and field keys, never values. */
-export function replaceApplicationAttemptSteps(
+export function traceApplicationAttempt(
+  row: Pick<AttemptRow, "id" | "status">,
+  code: ApplicationTraceEntry["code"],
+): void {
+  appendApplicationAttemptSteps(
+    row.id,
+    [row.status],
+    [{ stepIndex: -1, action: code, outcome: "recorded" }],
+  );
+}
+
+/** Keep the step log across fill and submit passes. Rows hold actions and field keys, never values. */
+export function appendApplicationAttemptSteps(
   attemptId: string,
+  statuses: ApplicationAttemptStatus[],
   trace: {
     stepIndex: number;
     action: string;
@@ -159,19 +205,41 @@ export function replaceApplicationAttemptSteps(
     outcome: string;
   }[],
 ): void {
-  db.delete(applicationAttemptSteps).where(eq(applicationAttemptSteps.attemptId, attemptId)).run();
-  trace.forEach((entry, seq) => {
-    db.insert(applicationAttemptSteps)
-      .values({
-        attemptId,
-        seq,
-        stepIndex: entry.stepIndex,
-        action: entry.action,
-        fieldKey: entry.fieldKey ?? null,
-        sourceKind: entry.sourceKind ?? null,
-        outcome: entry.outcome,
-      })
-      .run();
+  if (!trace.length) return;
+  db.transaction((tx) => {
+    const attempt = tx
+      .select({ id: applicationAttempts.id })
+      .from(applicationAttempts)
+      .where(
+        and(
+          requiredUserScopeFilter(applicationAttempts),
+          eq(applicationAttempts.id, attemptId),
+          inArray(applicationAttempts.status, statuses),
+        ),
+      )
+      .get();
+    if (!attempt) return;
+    const last = tx
+      .select({ seq: applicationAttemptSteps.seq })
+      .from(applicationAttemptSteps)
+      .where(eq(applicationAttemptSteps.attemptId, attemptId))
+      .orderBy(desc(applicationAttemptSteps.seq))
+      .limit(1)
+      .get();
+    const firstSeq = (last?.seq ?? -1) + 1;
+    trace.forEach((entry, index) => {
+      tx.insert(applicationAttemptSteps)
+        .values({
+          attemptId,
+          seq: firstSeq + index,
+          stepIndex: entry.stepIndex,
+          action: entry.action,
+          fieldKey: entry.fieldKey ?? null,
+          sourceKind: entry.sourceKind ?? null,
+          outcome: entry.outcome,
+        })
+        .run();
+    });
   });
 }
 

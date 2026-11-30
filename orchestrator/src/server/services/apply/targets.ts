@@ -4,7 +4,9 @@ import type { ApplyRunner } from "@server/apply/runner";
 import greenhouseCatalog from "@server/config/career-boards-greenhouse.json";
 import { tryParseSafeHttpsUrl } from "@server/watchlist/adapters/url";
 import { normalizeCompanyName, normalizeJobTitle } from "@shared/job-matching";
-import type { Job } from "@shared/types";
+import type { ApplicationTraceEntry, Job } from "@shared/types";
+
+type TraceLookup = (code: ApplicationTraceEntry["code"]) => void;
 
 function httpsUrls(values: (string | null)[]): string[] {
   const urls = values.flatMap((value) => {
@@ -33,12 +35,14 @@ async function matchingGreenhouseTargets(
   job: Job,
   trustedBoard: boolean,
   signal: AbortSignal,
+  trace: TraceLookup,
 ): Promise<ApplyTarget[]> {
   const boards = new Map<string, string>();
   for (const link of links.filter(isGreenhouseUrl)) {
     const { token, canonicalCareersUrl } = parseGreenhouseUrl(link);
     if (!boards.has(token)) boards.set(token, canonicalCareersUrl.split("?")[0]);
   }
+  if (!boards.size) return [];
   const title = normalizeJobTitle(job.title);
   const company = normalizeCompanyName(job.employer);
   const location = job.location ? normalizeJobTitle(job.location) : "";
@@ -62,11 +66,16 @@ async function matchingGreenhouseTargets(
             return `https://boards.greenhouse.io/embed/job_app?${params}`;
           });
       } catch {
-        return [];
+        return null;
       }
     }),
   );
-  return targets(byBoard.flat());
+  const matches = targets(byBoard.flatMap((links) => links ?? []));
+  if (matches.length === 1) trace("greenhouse_match_found");
+  else if (matches.length > 1) trace("multiple_matches");
+  else if (byBoard.includes(null)) trace("greenhouse_lookup_unavailable");
+  else trace("greenhouse_match_missing");
+  return matches;
 }
 
 /** Resolve the posting before sending any applicant data to the browser. */
@@ -74,9 +83,11 @@ export async function resolveApplyTarget(
   job: Job,
   runner: ApplyRunner,
   requestId: string | undefined,
+  trace: TraceLookup,
 ): Promise<ApplyTarget | null> {
   const postingUrls = httpsUrls([job.jobUrlDirect, job.applicationLink, job.jobUrl]);
   const direct = targets(postingUrls);
+  trace(direct.length ? "direct_form_found" : "direct_form_missing");
   if (direct.length) return direct.find((target) => target.platform === "greenhouse") ?? direct[0];
 
   const signal = AbortSignal.timeout(50_000);
@@ -88,18 +99,27 @@ export async function resolveApplyTarget(
   const catalogLinks = greenhouseCatalog
     .filter((entry) => normalizeCompanyName(entry.label) === company)
     .map((entry) => entry.greenhouseUrl);
-  const linksFor = async (urls: string[]) =>
-    (
-      await Promise.all(
-        urls.map(async (url) => (isGreenhouseUrl(url) ? [url] : ((await findLinks(url)) ?? []))),
-      )
-    ).flat();
-  const employerLinks = await linksFor(employerUrls);
+  const linksFor = async (urls: string[], source: "employer" | "posting") => {
+    if (!urls.length) {
+      trace(`${source}_lookup_skipped`);
+      return [];
+    }
+    const results = await Promise.all(
+      urls.map((url) => (isGreenhouseUrl(url) ? [url] : findLinks(url))),
+    );
+    const links = results.flatMap((result) => result ?? []);
+    if (links.length) trace(`${source}_links_found`);
+    else if (results.includes(null)) trace(`${source}_lookup_unavailable`);
+    else trace(`${source}_links_missing`);
+    return links;
+  };
+  const employerLinks = await linksFor(employerUrls, "employer");
   const officialMatches = await matchingGreenhouseTargets(
     [...employerLinks, ...catalogLinks],
     job,
     true,
     signal,
+    trace,
   );
   if (officialMatches.length) return officialMatches.length === 1 ? officialMatches[0] : null;
 
@@ -108,10 +128,14 @@ export async function resolveApplyTarget(
     return officialForms[0];
   }
 
-  const linked = await linksFor(postingUrls.filter((url) => !employerUrls.includes(url)));
-  const matches = await matchingGreenhouseTargets(linked, job, false, signal);
+  const linked = await linksFor(
+    postingUrls.filter((url) => !employerUrls.includes(url)),
+    "posting",
+  );
+  const matches = await matchingGreenhouseTargets(linked, job, false, signal, trace);
   if (matches.length) return matches.length === 1 ? matches[0] : null;
   const linkedForms = targets(linked);
+  if (linkedForms.length > 1) trace("multiple_matches");
   return linkedForms.length === 1 && linkedForms[0].platform !== "greenhouse"
     ? linkedForms[0]
     : null;

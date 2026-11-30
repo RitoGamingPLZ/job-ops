@@ -36,6 +36,7 @@ function attempt(overrides: Partial<ApplicationAttempt>): ApplicationAttempt {
     blockers: [],
     errorCode: null,
     errorMessage: null,
+    trace: [],
     hasScreenshot: false,
     createdAt: "2026-11-29T00:00:00.000Z",
     updatedAt: "2026-11-29T00:00:00.000Z",
@@ -87,6 +88,24 @@ describe("ApplyPanel", () => {
     const { container } = renderPanel(<ApplyPanel job={{ ...job, status: "discovered" } as Job} />);
     await waitFor(() => expect(api.getLatestApplication).toHaveBeenCalled());
     expect(container.textContent).toBe("");
+  });
+
+  it("shows the discovery steps of an unsuccessful attempt in order", async () => {
+    vi.mocked(api.getLatestApplication).mockResolvedValue(
+      attempt({
+        status: "failed",
+        trace: [
+          { seq: 0, code: "direct_form_missing" },
+          { seq: 1, code: "form_not_found" },
+        ],
+      }),
+    );
+    renderPanel();
+    await userEvent.click(await screen.findByText("Application history"));
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "The saved job links did not point directly to a supported form.",
+      "Stopped at form discovery. No matching form was selected.",
+    ]);
   });
 
   it("asks for each missing answer and sends them", async () => {

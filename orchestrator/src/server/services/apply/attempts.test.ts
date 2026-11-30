@@ -362,6 +362,7 @@ describe("automated applications", () => {
       ok(
         result({
           status: "needs_input",
+          trace: [{ stepIndex: 0, action: "missing", fieldKey: CITY_KEY, outcome: "failed" }],
           missingFields: [
             {
               fieldKey: fieldKey("Sponsorship?", "select", "q1"),
@@ -400,6 +401,12 @@ describe("automated applications", () => {
       ]),
     );
     await until(attempt.id, ["awaiting_approval"]);
+    const trace = asUser(() => service.getLatestApplication(jobId))?.trace ?? [];
+    expect(trace).toContainEqual(expect.objectContaining({ code: "missing", stepIndex: 0 }));
+    expect(trace.map((entry) => entry.code)).toEqual(
+      expect.arrayContaining(["form_needs_answers", "saved_form_reused", "form_ready"]),
+    );
+    expect(trace.at(-1)?.code).toBe("form_ready");
     expect(requests[1].values.answers).toEqual([
       expect.objectContaining({ questionKey: missing.questionKey, answer: "No" }),
     ]);
@@ -442,6 +449,7 @@ describe("automated applications", () => {
   });
 
   it("explains an unsupported form instead of guessing", async () => {
+    findLinks.mockResolvedValue([]);
     const job = await asUser(() =>
       jobsRepo.createJob({
         source: "manual",
@@ -453,6 +461,12 @@ describe("automated applications", () => {
     const attempt = await asUser(() => service.startApplication(job.id));
     const row = await until(attempt.id, ["failed"]);
     expect(row.errorCode).toBe("unsupported_platform");
+    expect(asUser(() => service.getLatestApplication(job.id))?.trace).toEqual([
+      { seq: 0, code: "direct_form_missing" },
+      { seq: 1, code: "employer_lookup_skipped" },
+      { seq: 2, code: "posting_links_missing" },
+      { seq: 3, code: "form_not_found" },
+    ]);
     expect(requests).toHaveLength(0);
   });
 
@@ -519,6 +533,14 @@ describe("automated applications", () => {
 
     const attempt = await asUser(() => service.startApplication(job.id));
     expect((await until(attempt.id, ["failed"])).errorCode).toBe("unsupported_platform");
+    expect(
+      asUser(() => service.getLatestApplication(job.id))?.trace.map(({ code }) => code),
+    ).toEqual([
+      "direct_form_missing",
+      "employer_links_found",
+      "multiple_matches",
+      "form_not_found",
+    ]);
     expect(requests).toHaveLength(0);
   });
 
@@ -555,6 +577,20 @@ describe("automated applications", () => {
     const attempt = await asUser(() => service.startApplication(jobId));
     await until(attempt.id, ["awaiting_approval"]);
     expect(asUser(() => service.getLatestApplication(jobId), "user-2")).toBeNull();
+    expect(asUser(() => service.getLatestApplication(jobId), "user-1", "other-tenant")).toBeNull();
+    asUser(
+      () =>
+        attemptsRepo.appendApplicationAttemptSteps(
+          attempt.id,
+          ["awaiting_approval"],
+          [{ stepIndex: -1, action: "form_not_found", outcome: "recorded" }],
+        ),
+      "user-1",
+      "other-tenant",
+    );
+    expect(asUser(() => service.getLatestApplication(jobId))?.trace.at(-1)?.code).toBe(
+      "form_ready",
+    );
     await expect(asUser(() => service.cancelApplication(attempt.id), "user-2")).rejects.toThrow(
       /not found/i,
     );
@@ -681,6 +717,9 @@ describe("automated applications", () => {
       const settled = asUser(() => attemptsRepo.getApplicationAttemptRow(row.id));
       expect(settled?.status).toBe("confirmed");
       expect(settled?.confirmedAt).toBeTruthy();
+      expect(asUser(() => service.getLatestApplication(jobId))?.trace.at(-1)?.code).toBe(
+        "submission_confirmed",
+      );
       expect(
         db
           .select()

@@ -26,6 +26,7 @@ Each time a form is filled, the server also learns how that kind of form works. 
    - **Needs you**: the site showed a CAPTCHA, a sign-in or a verification code. Use **Open application** and finish on the company's site.
    - **Review**: check every answer, edit any text you want to change, and press **Approve and submit**.
 4. When the site confirms the application, the job moves to **Applied**.
+5. Open **Application history** in the application panel to see the steps recorded for the latest attempt. The history includes form discovery, missing required fields by page, and what happened during submission. It shows the most recent 100 recorded steps and omits answer values and resume contents.
 
 ### When you are asked to review
 
@@ -63,7 +64,7 @@ When none of these apply, the application is submitted without a stop.
 
 **"The site needs a CAPTCHA"** Sites decide when to show a CAPTCHA. Open the application and finish it yourself.
 
-**"We couldn't identify a matching supported application form"** Open the employer's careers site and find the posting by title and location. Apply there or use the direct Greenhouse, Lever or Ashby posting URL on the job.
+**"We couldn't identify a matching supported application form"** Open **Application history** to see which sources were checked and whether the lookup found no match, could not finish, or found multiple possible forms. The attempt stopped before filling the form. Older attempts may only show where the attempt stopped. Open the employer's careers site and find the posting by title and location. Apply there or use the direct Greenhouse, Lever or Ashby posting URL on the job.
 
 **It keeps asking me to review** Review is expected the first time you apply through a form, whenever a run learned something new, and whenever something was written for you (a cover letter, for example). Once two applications through a form have been confirmed and nothing new or written is involved, later applications through it are submitted without a stop. You can also turn review on for every application in Settings → Application Answers.
 

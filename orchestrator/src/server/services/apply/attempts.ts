@@ -12,13 +12,14 @@ import {
 } from "@server/apply/wire";
 import * as jobsRepo from "@server/repositories/jobs";
 import {
+  appendApplicationAttemptSteps,
   countApplicationAttemptsSince,
   createApplicationAttempt,
   findOpenApplicationAttempt,
   getApplicationAttemptRow,
   getLatestApplicationAttemptRow,
   hasConfirmedAttemptWithRecipe,
-  replaceApplicationAttemptSteps,
+  traceApplicationAttempt as traceAttempt,
   toApplicationAttempt,
   transitionApplicationAttempt,
   updateApplicationAttempt,
@@ -47,6 +48,7 @@ import type {
   ApplicationAttempt,
   ApplicationAttemptStatus,
   ApplicationReviewReason,
+  ApplicationTraceEntry,
   Job,
 } from "@shared/types";
 import { resolveApplyTarget } from "./targets";
@@ -71,6 +73,11 @@ const SUBMIT_TIMEOUT_MS = 130_000;
 /** A run that has not reported back after this long was lost with its process. */
 const STALE_RUN_MS = 6 * 60_000;
 const SCREENSHOT_PREFIX = "apply-screenshots";
+const FILL_FAILURE_TRACE = new Map<string, ApplicationTraceEntry["code"]>([
+  ["no_advance_control", "form_next_control_missing"],
+  ["validation_error", "form_validation_failed"],
+  ["too_many_steps", "form_page_limit_reached"],
+]);
 
 type AttemptRow = NonNullable<ReturnType<typeof getApplicationAttemptRow>>;
 
@@ -157,9 +164,15 @@ function settle(
   from?: ApplicationAttemptStatus[],
 ): boolean {
   const moved = transitionApplicationAttempt(row.id, from ?? [row.status], { ...update, status });
-  if (moved && ["confirmed", "submitted_unverified", "failed", "cancelled"].includes(status))
+  if (!moved) return false;
+  const updated = { id: row.id, status };
+  if (status === "confirmed") traceAttempt(updated, "submission_confirmed");
+  else if (status === "submitted_unverified") traceAttempt(updated, "submission_unverified");
+  else if (update.errorCode === "interrupted" || update.errorCode === "internal_error")
+    traceAttempt(updated, "attempt_interrupted");
+  if (["confirmed", "submitted_unverified", "failed", "cancelled"].includes(status))
     void deleteScreenshot(row);
-  return moved;
+  return true;
 }
 
 async function loadJob(row: AttemptRow): Promise<Job> {
@@ -284,15 +297,20 @@ async function fillAttempt(attemptId: string): Promise<void> {
   const requestId = getRequestContext()?.requestId;
   const runner = await getApplyRunner();
   if (!runner) {
+    traceAttempt(row, "browser_unavailable");
     settle(row, "failed", {
       errorCode: "browser_unavailable",
       errorMessage: "The application browser is not available on this server.",
     });
     return;
   }
+  const savedTarget = detectApplyTarget(row.applyUrl);
+  if (savedTarget) traceAttempt(row, "saved_form_reused");
   const target =
-    detectApplyTarget(row.applyUrl) ?? (await resolveApplyTarget(job, runner, requestId));
+    savedTarget ??
+    (await resolveApplyTarget(job, runner, requestId, (code) => traceAttempt(row, code)));
   if (!target) {
+    traceAttempt(row, "form_not_found");
     settle(row, "failed", {
       errorCode: "unsupported_platform",
       errorMessage:
@@ -301,9 +319,13 @@ async function fillAttempt(attemptId: string): Promise<void> {
     return;
   }
   if (getApplicationAttemptRow(row.id)?.status !== "running") return;
+  traceAttempt(row, "form_found");
   updateApplicationAttempt(row.id, { platform: target.platform, applyUrl: target.applyUrl });
 
+  traceAttempt(row, "preparing_application");
   const { values, llm, generation } = await gatherValues(job);
+  if (getApplicationAttemptRow(row.id)?.status !== "running") return;
+  traceAttempt(row, "filling_form");
   const outcome = await runner.run(
     {
       mode: "fill",
@@ -317,6 +339,7 @@ async function fillAttempt(attemptId: string): Promise<void> {
     { signal: AbortSignal.timeout(FILL_TIMEOUT_MS), routeKey: row.id, requestId },
   );
   if (outcome.kind !== "ok") {
+    traceAttempt(row, outcome.kind === "unavailable" ? "browser_unavailable" : "form_fill_failed");
     settle(row, "failed", {
       errorCode: outcome.kind === "unavailable" ? "browser_unavailable" : "run_failed",
       errorMessage: outcome.message,
@@ -325,6 +348,7 @@ async function fillAttempt(attemptId: string): Promise<void> {
   }
   const parsed = applyRunResponseSchema.safeParse(outcome.response);
   if (!parsed.success) {
+    traceAttempt(row, "form_fill_failed");
     settle(row, "failed", {
       errorCode: "invalid_response",
       errorMessage: "The application browser sent an unreadable answer.",
@@ -332,6 +356,7 @@ async function fillAttempt(attemptId: string): Promise<void> {
     return;
   }
   const { result, screenshotBase64, usage } = parsed.data;
+  appendApplicationAttemptSteps(row.id, ["running"], result.trace);
   // The browser has no account, so it reports the AI calls it made and they are recorded here.
   for (const entry of usage ?? []) await recordGeminiResponse(entry);
   const fresh = requireAttempt(row.id);
@@ -357,12 +382,12 @@ async function fillAttempt(attemptId: string): Promise<void> {
     errorCode: null,
     errorMessage: null,
   };
-  replaceApplicationAttemptSteps(row.id, result.trace);
   const shot = await storeScreenshot(fresh, screenshotBase64).catch(() => null);
   if (shot) base.screenshotKey = shot;
 
   switch (result.status) {
     case "ready": {
+      traceAttempt(fresh, "form_ready");
       const reasons = reviewReasons(fresh, target, result);
       if (reasons.length) {
         settle(
@@ -379,9 +404,11 @@ async function fillAttempt(attemptId: string): Promise<void> {
       return;
     }
     case "needs_input":
+      traceAttempt(fresh, "form_needs_answers");
       settle(fresh, "needs_input", base, ["running"]);
       return;
     case "needs_user_action":
+      traceAttempt(fresh, "form_needs_user");
       settle(
         fresh,
         "needs_user_action",
@@ -394,6 +421,7 @@ async function fillAttempt(attemptId: string): Promise<void> {
       );
       return;
     default:
+      traceAttempt(fresh, FILL_FAILURE_TRACE.get(result.reasonCode ?? "") ?? "form_fill_failed");
       if (result.reasonCode === "fill_failed" && result.fingerprint)
         recordAttemptOutcome({
           platform: target.platform,
@@ -441,6 +469,7 @@ async function submitAttempt(attemptId: string): Promise<void> {
   const target = row.applyUrl ? detectApplyTarget(row.applyUrl) : null;
   const runner = await getApplyRunner();
   if (!runner || !target || !row.formFingerprint) {
+    traceAttempt(row, !runner ? "browser_unavailable" : "submission_failed");
     // Nothing was sent: the checkpoint was written but the browser was never asked.
     settle(
       row,
@@ -450,6 +479,7 @@ async function submitAttempt(attemptId: string): Promise<void> {
     );
     return;
   }
+  traceAttempt(row, "submitting_form");
   const { values, generation } = await gatherValues(job);
   const outcome = await runner
     .run(
@@ -477,6 +507,7 @@ async function submitAttempt(attemptId: string): Promise<void> {
   // No answer, or an answer that cannot be read, after the checkpoint: it may have been sent.
   if (!outcome) return void settle(row, "submitted_unverified", unknown, ["submitting"]);
   if (outcome.kind === "unavailable" && outcome.notStarted) {
+    traceAttempt(row, "browser_unavailable");
     // The browser never took the request, so nothing was sent and the person can try again.
     settle(
       row,
@@ -493,6 +524,7 @@ async function submitAttempt(attemptId: string): Promise<void> {
   const { result } = parsed.data;
 
   if (result.reasonCode === "validation_error" && result.status !== "confirmed") {
+    traceAttempt(row, "form_validation_failed");
     const labels = (result.validationErrors ?? [])
       .slice(0, 5)
       .map((field) => field.label.slice(0, 100));
@@ -533,6 +565,7 @@ async function submitAttempt(attemptId: string): Promise<void> {
       return;
     }
     case "drifted": {
+      traceAttempt(row, "form_changed");
       // The form changed since the person approved it, and nothing was sent: fill it again and
       // bring the difference back for review.
       const reasons = new Set(parseJson<ApplicationReviewReason[]>(row.reviewReasonsJson, []));
@@ -553,6 +586,7 @@ async function submitAttempt(attemptId: string): Promise<void> {
       return;
     }
     case "needs_user_action":
+      traceAttempt(row, "form_needs_user");
       settle(
         row,
         "needs_user_action",
@@ -566,6 +600,7 @@ async function submitAttempt(attemptId: string): Promise<void> {
       );
       return;
     case "failed":
+      traceAttempt(row, "submission_failed");
       settle(
         row,
         "failed",

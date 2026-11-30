@@ -3,6 +3,7 @@ import type {
   ApplicationAttempt,
   ApplicationMissingField,
   ApplicationReviewReason,
+  ApplicationTraceEntry,
   Job,
 } from "@shared/types";
 import { isTargeted } from "@shared/types.js";
@@ -35,6 +36,45 @@ const BLOCKER_TEXT: Record<string, string> = {
   captcha: "a CAPTCHA",
   login: "a sign-in",
   mfa: "a verification code",
+};
+
+const TRACE_TEXT: Record<ApplicationTraceEntry["code"], string> = {
+  direct_form_found: "Found a supported form in the saved job links.",
+  direct_form_missing: "The saved job links did not point directly to a supported form.",
+  saved_form_reused: "Reused the form found earlier in this attempt.",
+  employer_links_found: "Found application or board links on the employer’s site.",
+  employer_links_missing: "Found no supported application or board link on the employer’s site.",
+  employer_lookup_unavailable: "Could not complete the employer site lookup.",
+  employer_lookup_skipped: "Skipped the employer site lookup because no HTTPS link was available.",
+  posting_links_found: "Found application or board links on the saved posting.",
+  posting_links_missing: "Found no supported application or board link on the saved posting.",
+  posting_lookup_unavailable: "Could not complete the saved posting lookup.",
+  posting_lookup_skipped: "No additional posting links to check.",
+  greenhouse_match_found: "Matched the job to a Greenhouse posting.",
+  greenhouse_match_missing: "No Greenhouse posting matched the job details.",
+  greenhouse_lookup_unavailable: "Could not complete the Greenhouse board lookup.",
+  multiple_matches: "Found multiple possible forms and could not choose one safely.",
+  form_found: "Identified the application form.",
+  form_not_found: "Stopped at form discovery. No matching form was selected.",
+  browser_unavailable: "The application browser was unavailable.",
+  preparing_application: "Preparing the resume and saved answers.",
+  filling_form: "Started filling the form.",
+  advance: "Continued to the next page.",
+  missing: "A required field was missing an answer.",
+  error: "An action failed on this page.",
+  form_ready: "The form was filled.",
+  form_needs_answers: "Paused for required answers.",
+  form_needs_user: "Paused for a check on the company’s site.",
+  form_fill_failed: "Could not finish filling the form.",
+  form_next_control_missing: "Could not find the form’s Next or Submit button.",
+  form_validation_failed: "The site reported a field validation error.",
+  form_page_limit_reached: "Stopped after reaching the form page limit.",
+  attempt_interrupted: "The attempt was interrupted.",
+  submitting_form: "Started the submission step.",
+  form_changed: "The form changed and needs another review.",
+  submission_failed: "Could not submit the application.",
+  submission_confirmed: "The site confirmed receipt.",
+  submission_unverified: "The site did not confirm receipt.",
 };
 
 const selectClass =
@@ -162,9 +202,29 @@ export const ApplyPanel: React.FC<ApplyPanelProps> = ({ job, beforeStart }) => {
       ) : (
         <ActiveAttempt attempt={attempt} onChange={refresh} />
       )}
+      {attempt && <ApplicationHistory key={attempt.id} trace={attempt.trace ?? []} />}
     </article>
   );
 };
+
+function ApplicationHistory({ trace }: { trace: ApplicationTraceEntry[] }) {
+  if (!trace.length) return null;
+  return (
+    <details className="mt-3 rounded-md border border-border/60 p-2 text-sm">
+      <summary className="cursor-pointer font-medium">Application history</summary>
+      <ol className="mt-2 max-h-48 list-decimal space-y-1 overflow-y-auto pl-6 text-muted-foreground">
+        {trace.map(({ seq, code, stepIndex }) => (
+          <li key={seq}>
+            {stepIndex !== undefined && (
+              <span className="mr-2 font-medium">Page {stepIndex + 1}</span>
+            )}
+            {TRACE_TEXT[code]}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
 
 function StatusBadge({ status }: { status: ApplicationAttempt["status"] }) {
   const labels: Record<ApplicationAttempt["status"], string> = {

@@ -371,7 +371,7 @@ export async function executeApply(input: ExecuteInput): Promise<ExecuteResult> 
           const text =
             approvedValue ?? (await input.generator?.generate(resolution.prompt, field)) ?? null;
           if (!text) {
-            if (field.required)
+            if (field.required) {
               stepMissing.push({
                 fieldKey: field.key,
                 questionKey: questionKey(field.label, field.control, field.options),
@@ -381,6 +381,8 @@ export async function executeApply(input: ExecuteInput): Promise<ExecuteResult> 
                 stepIndex,
                 reason: "no_value",
               });
+              trace.push({ stepIndex, action: "missing", fieldKey: field.key, outcome: "failed" });
+            }
             continue;
           }
           resolution = { kind: "value", value: text, askEvery: false };

@@ -1,6 +1,7 @@
 import { detectApplyTarget } from "@server/apply/platforms";
 import {
   getLatestApplicationAttemptRow,
+  traceApplicationAttempt,
   transitionApplicationAttempt,
 } from "@server/repositories/application-attempts";
 import { recordAttemptOutcome } from "@server/repositories/apply-recipes";
@@ -27,6 +28,7 @@ export function reconcileApplicationFromEmail(jobId: string, receivedAtMs: numbe
     errorMessage: null,
   });
   if (!moved) return false;
+  traceApplicationAttempt({ id: row.id, status: "confirmed" }, "submission_confirmed");
 
   const target = row.applyUrl ? detectApplyTarget(row.applyUrl) : null;
   if (target && row.formFingerprint) {
