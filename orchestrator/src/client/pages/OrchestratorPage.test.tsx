@@ -668,6 +668,39 @@ describe("OrchestratorPage", () => {
     expect(screen.getByTestId("location").textContent).not.toContain("source=");
   });
 
+  it.each([
+    ["loaded", false, "/jobs/discovered/job-2"],
+    ["loaded", false, "/jobs/discovered"],
+    ["loading", true, "/jobs/discovered/job-2"],
+    ["loading", true, "/jobs/discovered"],
+    ["loading", true, "/jobs/ready"],
+    ["loaded", false, "/jobs/ready"],
+  ])(
+    "restores saved filters when opening the jobs list (%s) at %s",
+    async (_label, loading, entry) => {
+      window.matchMedia = createMatchMedia(true) as unknown as typeof window.matchMedia;
+      mockIsLoading = loading;
+      mockSelectedJob = job2;
+      localStorage.setItem("job-ops:jobs-list-filters:v1", "company=acme&sort=title-asc");
+      render(
+        <MemoryRouter initialEntries={[entry]}>
+          <LocationWatcher />
+          <Routes>
+            <Route path="/jobs/:tab" element={<OrchestratorPage />} />
+            <Route path="/jobs/:tab/:jobId" element={<OrchestratorPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId("location").textContent).toContain("company=acme"),
+      );
+      expect(screen.getByTestId("location").textContent).toContain("sort=title-asc");
+      expect(localStorage.getItem("job-ops:jobs-list-filters:v1")).toBe(
+        "company=acme&sort=title-asc",
+      );
+    },
+  );
+
   it("syncs tab selection to the URL", () => {
     window.matchMedia = createMatchMedia(true) as unknown as typeof window.matchMedia;
 

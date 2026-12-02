@@ -1,6 +1,6 @@
 import type { JobSource } from "@shared/types.js";
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { normalizeCompanies } from "./companyFilter";
 import type {
   DateFilterDimension,
@@ -97,36 +97,44 @@ const selectFilterParams = (params: URLSearchParams): URLSearchParams => {
 
 export const useOrchestratorFilters = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const lastObservedQuery = useRef<string | null>(null);
+  const { pathname } = useLocation();
+  const lastObservedLocation = useRef<string | null>(null);
   const pendingClearQuery = useRef<string | null>(null);
+  // Set by an explicit clear so the saved selection is not restored, even when
+  // the browser refuses to remove it from storage. Setting a filter lifts it.
+  const restoreSuppressed = useRef(false);
 
   useEffect(() => {
     const query = searchParams.toString();
+    const observedLocation = `${pathname}?${query}`;
     // A child effect can clear filters before this effect observes the old URL.
     // Wait for that navigation before saving or restoring anything.
     if (pendingClearQuery.current !== null) {
       if (query === pendingClearQuery.current) {
         pendingClearQuery.current = null;
-        lastObservedQuery.current = query;
+        lastObservedLocation.current = observedLocation;
       }
       return;
     }
-    // Avoid repeated restores in StrictMode and after explicit filter clearing.
-    if (lastObservedQuery.current === query) return;
-    lastObservedQuery.current = query;
+    // Avoid repeated restores in StrictMode. The path is part of the key so a
+    // redirect that drops the restored query (/jobs/ready -> /jobs/discovered)
+    // gets the saved filters again.
+    if (lastObservedLocation.current === observedLocation) return;
+    lastObservedLocation.current = observedLocation;
 
     const nextParams = new URLSearchParams(searchParams);
     // Search is no longer a URL filter; retain the existing legacy cleanup.
     nextParams.delete("q");
     let filters = selectFilterParams(nextParams);
     try {
-      if (filters.size === 0) {
+      if (filters.size === 0 && !restoreSuppressed.current) {
         filters = selectFilterParams(
           new URLSearchParams(localStorage.getItem(filterStorageKey) ?? ""),
         );
         for (const [name, value] of filters) nextParams.append(name, value);
       }
       if (filters.size > 0) {
+        restoreSuppressed.current = false;
         localStorage.setItem(filterStorageKey, filters.toString());
       }
     } catch {
@@ -136,7 +144,7 @@ export const useOrchestratorFilters = () => {
     if (nextParams.toString() !== query) {
       setSearchParams(nextParams, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [pathname, searchParams, setSearchParams]);
 
   const updateFilterParams = useCallback(
     (update: (prev: URLSearchParams) => URLSearchParams) => {
@@ -149,7 +157,7 @@ export const useOrchestratorFilters = () => {
             if (next.toString() !== prev.toString()) {
               pendingClearQuery.current = next.toString();
             }
-            lastObservedQuery.current = next.toString();
+            restoreSuppressed.current = true;
             try {
               localStorage.removeItem(filterStorageKey);
             } catch {
@@ -400,7 +408,7 @@ export const useOrchestratorFilters = () => {
         if (next.toString() !== prev.toString()) {
           pendingClearQuery.current = next.toString();
         }
-        lastObservedQuery.current = next.toString();
+        restoreSuppressed.current = true;
         return next;
       },
       { replace: true },

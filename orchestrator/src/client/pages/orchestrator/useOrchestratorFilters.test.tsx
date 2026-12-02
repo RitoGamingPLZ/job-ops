@@ -180,6 +180,29 @@ describe("useOrchestratorFilters", () => {
     expect(getLocation()).toBe("/jobs/all");
   });
 
+  it("restores saved filters after a redirect drops them, but not after an explicit clear", () => {
+    localStorage.setItem(storageKey, "source=linkedin");
+    const { Wrapper, getLocation } = createWrapper("/jobs/ready");
+    const { result } = renderHook(
+      () => ({ filters: useOrchestratorFilters(), navigate: useNavigate() }),
+      { wrapper: Wrapper },
+    );
+    expect(getLocation()).toBe("/jobs/ready?source=linkedin");
+
+    // Like the invalid-tab redirect, which navigates without the restored query.
+    act(() => result.current.navigate("/jobs/discovered", { replace: true }));
+    expect(getLocation()).toBe("/jobs/discovered?source=linkedin");
+
+    vi.spyOn(localStorage, "removeItem").mockImplementation(() => {
+      throw new Error("Storage unavailable");
+    });
+    act(() => result.current.filters.setSourceFilter("all"));
+    expect(getLocation()).toBe("/jobs/discovered");
+    act(() => result.current.navigate("/jobs/discovered/job-1"));
+    expect(getLocation()).toBe("/jobs/discovered/job-1");
+    expect(result.current.filters.sourceFilter).toBe("all");
+  });
+
   it.each(["getItem", "setItem", "removeItem"] as const)(
     "keeps filters usable when storage %s throws",
     (method) => {
