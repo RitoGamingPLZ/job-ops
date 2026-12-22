@@ -51,6 +51,8 @@ export const users = sqliteTable(
     permissions: text("permissions"),
     // A plan given by an admin, which needs no payment.
     grantedPlan: text("granted_plan", { enum: ["starter", "pro"] }),
+    // Keyed hash of the address a hosted sign-up came from, to limit new accounts per address.
+    signupIpHash: text("signup_ip_hash"),
     createdAt: text("created_at")
       .notNull()
       .default(sql`(datetime('now'))`),
@@ -60,6 +62,7 @@ export const users = sqliteTable(
   },
   (table) => ({
     usernameUnique: uniqueIndex("idx_users_username_unique").on(table.username),
+    signupIpIndex: index("idx_users_signup_ip_hash").on(table.signupIpHash, table.createdAt),
   }),
 );
 

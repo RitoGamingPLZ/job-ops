@@ -234,6 +234,33 @@ describe("Auth routes", () => {
       });
     });
 
+    it("allows three accounts per address in 30 days, remembered in the database", async () => {
+      const signUp = async (username: string, ip: string) =>
+        (
+          await fetch(`${baseUrl}/api/auth/signup`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "cf-connecting-ip": ip },
+            body: JSON.stringify({ username, password: `${username}-secret` }),
+          })
+        ).status;
+
+      const statuses = [];
+      for (const name of ["a1", "a2", "a3", "a4"]) statuses.push(await signUp(name, "203.0.113.7"));
+      expect(statuses).toEqual([201, 201, 201, 429]);
+      // Another address in the same IPv6 /64 is the same address; a different one is not.
+      expect(await signUp("b1", "203.0.113.8")).toBe(201);
+      for (const name of ["c1", "c2", "c3"]) await signUp(name, "2001:db8:1:2::1");
+      expect(await signUp("c4", "2001:db8:1:2:ffff::9")).toBe(429);
+
+      // An account made more than 30 days ago no longer counts.
+      const { db, schema } = await import("@server/db");
+      await db
+        .update(schema.users)
+        .set({ createdAt: new Date(Date.now() - 31 * 24 * 60 * 60_000).toISOString() })
+        .where(eq(schema.users.username, "a1"));
+      expect(await signUp("a5", "203.0.113.7")).toBe(201);
+    });
+
     it("returns 409 for duplicate usernames", async () => {
       const firstRes = await fetch(`${baseUrl}/api/auth/signup`, {
         method: "POST",

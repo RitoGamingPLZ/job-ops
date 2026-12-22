@@ -25,7 +25,8 @@ export const loginAccountLimiter = createRateLimiter({
 });
 
 /**
- * Free accounts carry a free allowance, so one address cannot keep making new ones. Only sign-up is
+ * Slows bursts of sign-up attempts. The lasting limit (3 accounts per address in 30 days) is stored
+ * with the accounts, since this memory is lost whenever the server restarts. Only sign-up is
  * limited by address: agent traffic arrives from the AI platform's servers, shared by all its users.
  */
 export const signupIpLimiter = createRateLimiter({

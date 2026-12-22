@@ -71,6 +71,7 @@ describe("portable-migrations", () => {
         "0015",
         "0016",
         "0017",
+        "0018",
       ]);
       expect(first.skipped).toEqual([]);
       expect(first.total).toBe(PORTABLE_MIGRATIONS.length);
@@ -119,6 +120,7 @@ describe("portable-migrations", () => {
         "0015",
         "0016",
         "0017",
+        "0018",
       ]);
     } finally {
       sqlite.close();
@@ -150,6 +152,7 @@ describe("portable-migrations", () => {
         "0015",
         "0016",
         "0017",
+        "0018",
       ]);
       expect(first.skipped).toEqual([]);
 
@@ -180,6 +183,7 @@ describe("portable-migrations", () => {
         "0015",
         "0016",
         "0017",
+        "0018",
       ]);
     } finally {
       sqlite.close();
@@ -215,6 +219,7 @@ describe("portable-migrations", () => {
         "0015",
         "0016",
         "0017",
+        "0018",
       ]);
       expect(sqlite.prepare("SELECT id, status, posting_id FROM jobs ORDER BY id").all()).toEqual([
         { id: "j1", status: "applied", posting_id: null },
@@ -243,7 +248,7 @@ describe("portable-migrations", () => {
           VALUES ('r1', 't1', 'u1', '2026-12', 'tailoring', 1),
                  ('r2', 'gone', 'u1', '2026-12', 'tailoring', 1);`);
       sqlite.pragma("foreign_keys = ON");
-      expect(runPortableMigrations(sqlite).applied).toEqual(["0016", "0017"]);
+      expect(runPortableMigrations(sqlite).applied).toEqual(["0016", "0017", "0018"]);
       expect(sqlite.prepare("SELECT id, used_units FROM usage_counters").all()).toEqual([
         { id: "c1", used_units: 3 },
       ]);

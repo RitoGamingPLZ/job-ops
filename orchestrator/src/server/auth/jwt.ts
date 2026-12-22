@@ -64,7 +64,7 @@ async function ensurePersistedJwtSecret(): Promise<string> {
   }
 }
 
-async function getJwtSecret(): Promise<string> {
+export async function getJwtSecret(): Promise<string> {
   if (cachedJwtSecret) return cachedJwtSecret;
 
   const explicit = process.env.JWT_SECRET;
