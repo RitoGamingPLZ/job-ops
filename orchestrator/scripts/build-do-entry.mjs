@@ -270,7 +270,8 @@ if (!assignMatch) {
   throw new Error("Expected minified __doRequire assignment in dist/do/do-entry.mjs");
 }
 const requireVar = assignMatch[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const callPattern = new RegExp(`\\b${requireVar}\\((["'])([^"']+)\\1\\)`, "g");
+// Not `\b`: "$" is legal in minified names, so `r$e(` is not a call to `e`.
+const callPattern = new RegExp(`(?<![\\w$.])${requireVar}\\((["'])([^"']+)\\1\\)`, "g");
 const missingShims = new Set();
 for (const match of patched.matchAll(callPattern)) {
   const specifier = match[2];

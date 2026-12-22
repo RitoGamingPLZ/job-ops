@@ -6,6 +6,8 @@ export interface JobOpsAppCapabilities {
   hostedSignups: boolean;
   platformLlm: boolean;
   quotas: boolean;
+  /** Plans, quotas and Stripe are on: always in hosted mode, opt-in for a local server. */
+  billing: boolean;
   userEditableLlmSettings: boolean;
 }
 

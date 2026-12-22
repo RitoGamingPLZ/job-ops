@@ -375,7 +375,7 @@ async function findCurrentDesignResumePdf(): Promise<DesignResumePdfResponse | n
 export async function generateDesignResumePdf(): Promise<DesignResumePdfResponse> {
   const current = await findCurrentDesignResumePdf();
   if (current) return current;
-  if (getJobOpsAppConfig().appMode !== "hosted") {
+  if (!getJobOpsAppConfig().capabilities.quotas) {
     return generateDesignResumePdfImpl();
   }
   const { withHostedUsageReservation } = await import("./hosted-usage");

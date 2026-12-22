@@ -44,6 +44,7 @@ function toInvitation(row: InvitationRow, usedByUsername: string | null): UserIn
     id: row.id,
     label: row.label,
     permissions: readPermissions(row.permissions),
+    grantedPlan: row.grantedPlan,
     status,
     expiresAt: row.expiresAt,
     createdAt: row.createdAt,
@@ -58,6 +59,7 @@ function toInvitation(row: InvitationRow, usedByUsername: string | null): UserIn
 export async function createInvitation(input: {
   label: string;
   permissions: UserPermissions;
+  grantedPlan?: "starter" | "pro" | null;
   expiresInDays?: number;
   createdByUserId: string | null;
 }): Promise<{ invitation: UserInvitation; token: string }> {
@@ -73,6 +75,7 @@ export async function createInvitation(input: {
     token,
     label: input.label,
     permissions: JSON.stringify(input.permissions),
+    grantedPlan: input.grantedPlan ?? null,
     expiresAt: new Date(now.getTime() + days * 24 * 60 * 60 * 1000).toISOString(),
     createdByUserId: input.createdByUserId,
     createdAt: now.toISOString(),

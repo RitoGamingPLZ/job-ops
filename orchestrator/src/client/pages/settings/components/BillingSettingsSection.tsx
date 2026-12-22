@@ -1,12 +1,15 @@
 import { SettingsSectionFrame } from "@client/pages/settings/components/SettingsSectionFrame";
-import type {
-  BillingStatusResponse,
-  HostedUsageAction,
-  HostedUsageActionSummary,
+import {
+  ACTION_PRICE_MILLS,
+  type BillingStatusResponse,
+  type HostedUsageAction,
+  type PaidPlan,
+  PLAN_LABELS,
+  PLAN_PRICES_USD,
 } from "@shared/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
@@ -15,19 +18,23 @@ type BillingSettingsSectionProps = {
   status: BillingStatusResponse | undefined;
   isLoading: boolean;
   isBusy: boolean;
-  onUpgrade: () => void;
+  onUpgrade: (plan: PaidPlan) => void;
   onManage: () => void;
 };
 
 const usageLabels: Record<HostedUsageAction, string> = {
+  job_score: "Jobs scored",
   job_search: "Job-source searches",
-  pipeline_run: "Pipeline runs",
-  tailoring: "AI operations",
-  ghostwriter: "Ghostwriter generations",
+  pipeline_run: "Search runs",
+  tailoring: "AI writing (resumes, letters, checks)",
+  ghostwriter: "Ghostwriter replies",
   pdf_export: "PDF exports",
+  application: "Applications",
 };
 
-const numberFormatter = new Intl.NumberFormat("en-GB");
+const PAID_PLANS = Object.keys(PLAN_PRICES_USD) as PaidPlan[];
+
+const dollars = (mills: number, digits = 2) => `$${(mills / 1_000).toFixed(digits)}`;
 
 function formatPeriodEnd(value: number | null): string | null {
   if (!value) return null;
@@ -38,33 +45,6 @@ function formatPeriodEnd(value: number | null): string | null {
   }).format(new Date(value * 1_000));
 }
 
-function UsageMeter({ usage }: { usage: HostedUsageActionSummary }) {
-  const usedUnits = Math.max(0, usage.usedUnits + usage.reservedUnits);
-  const percentage = Math.min(100, (usedUnits / usage.limitUnits) * 100);
-  const label = usageLabels[usage.action];
-
-  return (
-    <li className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between gap-4">
-        <span className="text-sm font-medium">{label}</span>
-        <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
-          {numberFormatter.format(usedUnits)} / {numberFormatter.format(usage.limitUnits)}
-        </span>
-      </div>
-      <Progress
-        value={percentage}
-        aria-label={`${label} usage`}
-        aria-valuetext={`${numberFormatter.format(usedUnits)} of ${numberFormatter.format(usage.limitUnits)} used`}
-        className={cn(
-          "h-1.5 bg-muted [&>div]:bg-foreground/50",
-          percentage >= 80 && percentage < 100 && "[&>div]:bg-warning",
-          percentage >= 100 && "[&>div]:bg-destructive",
-        )}
-      />
-    </li>
-  );
-}
-
 export function BillingSettingsSection({
   status,
   isLoading,
@@ -72,59 +52,60 @@ export function BillingSettingsSection({
   onUpgrade,
   onManage,
 }: BillingSettingsSectionProps) {
-  const pro = status?.plan === "pro";
-  const includedAi = status?.platformAiIncluded;
+  const plan = status?.plan ?? "free";
+  const subscribed = Boolean(
+    status?.subscription &&
+    !["canceled", "incomplete_expired"].includes(status.subscription.status),
+  );
+  const granted = Boolean(status?.grantedPlan && status.grantedPlan === plan && !subscribed);
   const periodEnd = formatPeriodEnd(status?.subscription?.currentPeriodEnd ?? null);
-  const cancellationScheduled = Boolean(pro && status?.subscription?.cancelAtPeriodEnd);
+  const usage = status?.usage;
+  const credit = usage?.creditMills ?? 0;
+  const spent = usage?.spentMills ?? 0;
+  const percentage = credit ? Math.min(100, (spent / credit) * 100) : 0;
+  const busy = isLoading || isBusy || !status;
 
   return (
-    <SettingsSectionFrame mode="panel" title="Billing" value="billing">
-      <Card className="shadow-none">
-        <CardHeader className="flex flex-col gap-6 space-y-0 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex flex-col gap-3">
+    <SettingsSectionFrame mode="panel" title="Plan & Billing" value="billing">
+      <Card>
+        <CardHeader className="flex flex-col gap-4 p-6 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2">
-              <CardTitle className="text-lg">
-                <h3>{pro ? "Pro" : "Free"}</h3>
-              </CardTitle>
-              <Badge variant={pro ? "default" : "secondary"}>Current plan</Badge>
+              <h3 className="text-lg font-semibold tracking-tight">{PLAN_LABELS[plan]}</h3>
+              <Badge variant="outline">{granted ? "Free of charge" : "Current plan"}</Badge>
             </div>
-            {pro ? (
-              <p className="max-w-xl text-sm text-muted-foreground">
-                {includedAi
-                  ? "Included AI with higher monthly hosted limits."
-                  : "Higher monthly hosted limits. Connect your own AI provider."}
-              </p>
-            ) : (
-              <div className="flex flex-col gap-1">
-                <p className="text-sm text-muted-foreground">
-                  {includedAi
-                    ? "Included AI with lower monthly hosted limits. Upgrade for higher limits."
-                    : "Connect your own AI provider. Upgrade for higher monthly hosted limits."}
-                </p>
-                <p className="text-sm font-medium tabular-nums">
-                  £30 <span className="font-normal text-muted-foreground">/ month</span>
-                </p>
-              </div>
-            )}
-            {cancellationScheduled ? (
+            <p className="max-w-xl text-sm text-muted-foreground">
+              {granted
+                ? "Given with your account. There is nothing to pay."
+                : status
+                  ? `Each month includes ${dollars(status.creditMills)} of usage.`
+                  : ""}
+              {status?.platformAiIncluded ? " AI is included." : " Connect your own AI provider."}
+            </p>
+            {status?.subscription?.cancelAtPeriodEnd ? (
               <p className="text-sm text-warning">
-                Your Pro access remains active
+                Your plan remains active
                 {periodEnd ? ` until ${periodEnd}` : " until the current period ends"}.
               </p>
             ) : null}
           </div>
 
-          <Button
-            type="button"
-            variant={pro ? "outline" : "default"}
-            disabled={isLoading || isBusy || !status}
-            onClick={pro ? onManage : onUpgrade}
-          >
-            {isBusy ? "Opening Stripe…" : pro ? "Manage subscription" : "Upgrade to Pro"}
-          </Button>
+          {subscribed ? (
+            <Button type="button" variant="outline" disabled={busy} onClick={onManage}>
+              {isBusy ? "Opening Stripe…" : "Manage subscription"}
+            </Button>
+          ) : granted && plan === "pro" ? null : (
+            <div className="flex flex-col gap-2">
+              {PAID_PLANS.filter((paid) => paid !== plan).map((paid) => (
+                <Button key={paid} type="button" disabled={busy} onClick={() => onUpgrade(paid)}>
+                  {PLAN_LABELS[paid]} · ${PLAN_PRICES_USD[paid]} / month
+                </Button>
+              ))}
+            </div>
+          )}
         </CardHeader>
 
-        {status ? (
+        {usage ? (
           <>
             <Separator />
             <CardContent className="flex flex-col gap-5 p-6">
@@ -132,12 +113,43 @@ export function BillingSettingsSection({
                 <h4 className="font-semibold tracking-tight">Monthly usage</h4>
                 <span className="text-xs text-muted-foreground">Resets monthly</span>
               </div>
-              {status.usage.quotasEnabled ? (
-                <ul className="grid gap-4">
-                  {status.usage.actions.map((usage) => (
-                    <UsageMeter key={usage.action} usage={usage} />
-                  ))}
-                </ul>
+              {usage.quotasEnabled ? (
+                <>
+                  <div className="flex flex-col gap-2">
+                    <span className="text-sm font-medium tabular-nums">
+                      {dollars(spent)} of {dollars(credit)} used
+                    </span>
+                    <Progress
+                      value={percentage}
+                      aria-label="Monthly credit usage"
+                      className={cn(
+                        "h-1.5 bg-muted [&>div]:bg-foreground/50",
+                        percentage >= 80 && percentage < 100 && "[&>div]:bg-warning",
+                        percentage >= 100 && "[&>div]:bg-destructive",
+                      )}
+                    />
+                  </div>
+                  <table className="w-full text-sm">
+                    <thead className="text-left text-xs text-muted-foreground">
+                      <tr>
+                        <th className="pb-2 font-medium">Use</th>
+                        <th className="pb-2 text-right font-medium">Price each</th>
+                        <th className="pb-2 text-right font-medium">Used</th>
+                      </tr>
+                    </thead>
+                    <tbody className="tabular-nums">
+                      {usage.actions.map((item) => (
+                        <tr key={item.action} className="border-t border-border/50">
+                          <td className="py-2">{usageLabels[item.action]}</td>
+                          <td className="py-2 text-right text-muted-foreground">
+                            {dollars(ACTION_PRICE_MILLS[item.action], 3)}
+                          </td>
+                          <td className="py-2 text-right">{item.usedUnits + item.reservedUnits}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
               ) : (
                 <p className="text-sm text-muted-foreground">
                   Usage limits are not enabled for this workspace.

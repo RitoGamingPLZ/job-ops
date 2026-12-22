@@ -9,6 +9,7 @@ import {
 } from "@server/repositories/account-subscriptions";
 import * as usersRepo from "@server/repositories/users";
 import { getPrivateDataScope } from "@server/tenancy/private-scope";
+import type { PaidPlan } from "@shared/types";
 import Stripe from "stripe";
 
 const TENANT_METADATA_KEY = "jobops_tenant_id";
@@ -25,8 +26,8 @@ const OPEN_SUBSCRIPTION_STATUSES = new Set<Stripe.Subscription.Status>([
 let stripeClient: Stripe | null = null;
 let stripeClientKey: string | null = null;
 
-function requireHostedMode(): void {
-  if (getJobOpsAppConfig().appMode !== "hosted") {
+function requireBilling(): void {
+  if (!getJobOpsAppConfig().capabilities.billing) {
     throw notFound("Route not found");
   }
 }
@@ -86,9 +87,11 @@ function subscriptionPeriodEnd(subscription: Stripe.Subscription): number | null
 }
 
 function subscriptionPriceId(subscription: Stripe.Subscription): string | null {
-  const configuredPrice = process.env.STRIPE_PRO_PRICE_ID?.trim();
+  const sold = [process.env.STRIPE_PRO_PRICE_ID, process.env.STRIPE_STARTER_PRICE_ID].map((price) =>
+    price?.trim(),
+  );
   return (
-    subscription.items.data.find((item) => item.price.id === configuredPrice)?.price.id ??
+    subscription.items.data.find((item) => sold.includes(item.price.id))?.price.id ??
     subscription.items.data[0]?.price.id ??
     null
   );
@@ -159,8 +162,11 @@ async function retrieveCurrentSubscription(
   }
 }
 
-export async function createCheckoutSession(stripe?: Stripe): Promise<{ url: string }> {
-  requireHostedMode();
+export async function createCheckoutSession(
+  stripe?: Stripe,
+  plan: PaidPlan = "pro",
+): Promise<{ url: string }> {
+  requireBilling();
   const client = stripe ?? getStripe();
   const scope = getCurrentScope();
   const existing = await getAccountSubscription(scope);
@@ -186,7 +192,12 @@ export async function createCheckoutSession(stripe?: Stripe): Promise<{ url: str
     mode: "subscription",
     customer: customerId,
     client_reference_id: scope.userId,
-    line_items: [{ price: requireEnv("STRIPE_PRO_PRICE_ID"), quantity: 1 }],
+    line_items: [
+      {
+        price: requireEnv(plan === "pro" ? "STRIPE_PRO_PRICE_ID" : "STRIPE_STARTER_PRICE_ID"),
+        quantity: 1,
+      },
+    ],
     metadata: metadataFor(scope),
     subscription_data: { metadata: metadataFor(scope) },
     success_url: `${baseUrl}/settings?billing=success`,
@@ -197,7 +208,7 @@ export async function createCheckoutSession(stripe?: Stripe): Promise<{ url: str
 }
 
 export async function createPortalSession(stripe?: Stripe): Promise<{ url: string }> {
-  requireHostedMode();
+  requireBilling();
   const client = stripe ?? getStripe();
   const subscription = await getAccountSubscription(getCurrentScope());
   if (!subscription?.stripeCustomerId) {
@@ -215,7 +226,7 @@ export async function handleStripeWebhook(
   signature: string | undefined,
   stripe?: Stripe,
 ): Promise<void> {
-  requireHostedMode();
+  requireBilling();
   const client = stripe ?? getStripe();
   if (!signature) throw badRequest("Missing Stripe signature.");
 

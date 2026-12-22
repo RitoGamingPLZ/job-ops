@@ -10,6 +10,7 @@ describe("hosted app-mode config", () => {
         platformLlm: false,
         quotas: false,
         userEditableLlmSettings: true,
+        billing: false,
       },
       hostedTenantConfigured: false,
     });
@@ -62,6 +63,7 @@ describe("hosted app-mode config", () => {
         platformLlm: false,
         quotas: false,
         userEditableLlmSettings: true,
+        billing: false,
       },
       hostedTenantConfigured: false,
     });
@@ -80,6 +82,7 @@ describe("hosted app-mode config", () => {
         platformLlm: true,
         quotas: true,
         userEditableLlmSettings: false,
+        billing: true,
       },
       hostedTenantConfigured: true,
     });

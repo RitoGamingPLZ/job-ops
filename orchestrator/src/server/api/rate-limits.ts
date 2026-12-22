@@ -24,6 +24,18 @@ export const loginAccountLimiter = createRateLimiter({
   key: (req) => `account:${loginUsername(req)}`,
 });
 
+/**
+ * Free accounts carry a free allowance, so one address cannot keep making new ones. Only sign-up is
+ * limited by address: agent traffic arrives from the AI platform's servers, shared by all its users.
+ */
+export const signupIpLimiter = createRateLimiter({
+  name: "signup-ip",
+  windowMs: 24 * 60 * MINUTE,
+  max: 3,
+  methods: ["POST"],
+  key: (req) => `ip:${clientIp(req)}`,
+});
+
 /** Starting a search spins up scrapers and external API calls. */
 export const pipelineRunLimiter = createRateLimiter({
   name: "pipeline-run",

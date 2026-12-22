@@ -957,7 +957,7 @@ describe("Pipeline API routes", () => {
         userId: "test-user",
         username: "test-user",
       },
-      () => usage.consumeHostedUsage({ action: "pipeline_run", units: 25 }),
+      () => usage.consumeHostedUsage({ action: "pipeline_run", units: 10 }),
     );
 
     const res = await fetch(`${baseUrl}/api/pipeline/run`, {
@@ -975,12 +975,46 @@ describe("Pipeline API routes", () => {
     expect(body.error.code).toBe("UNPROCESSABLE_ENTITY");
     expect(body.error.details).toMatchObject({
       action: "pipeline_run",
-      limit: 25,
-      used: 25,
-      reserved: 0,
+      priceUsd: 0.05,
+      creditUsd: 0.5,
+      remainingUsd: 0,
       requested: 1,
     });
     expect(body.meta.requestId).toBe("quota-pipeline-run");
+  });
+
+  it("gives the credit back when a run dies before it starts", async () => {
+    vi.stubEnv("JOBOPS_BILLING_ENABLED", "true");
+    try {
+      const { runWithRequestContext } = await import("@server/infra/request-context");
+      const { db, schema } = await import("@server/db");
+      const usage = await import("@server/services/hosted-usage");
+      const { startRequestedPipeline } =
+        await import("@server/services/pipeline-scheduler/run-request");
+      const { runPipeline } = await import("@server/pipeline/index");
+      vi.mocked(runPipeline).mockRejectedValueOnce(new Error("no run"));
+      db.insert(schema.users)
+        .values({
+          id: "guest",
+          username: "guest",
+          permissions: JSON.stringify({ defaultModel: true }),
+        })
+        .run();
+      await runWithRequestContext(
+        { requestId: "refund", tenantId: "tenant_default", userId: "guest", isSystemAdmin: false },
+        async () => {
+          await startRequestedPipeline({ searchTerms: ["engineer"] }, false);
+          await vi.waitFor(async () => {
+            const summary = await usage.getHostedUsageSummary();
+            expect(summary).toMatchObject({ quotasEnabled: true, spentMills: 0 });
+          });
+          const [reservation] = db.select().from(schema.hostedUsageReservations).all();
+          expect(reservation).toMatchObject({ action: "pipeline_run", status: "refunded" });
+        },
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("forwards Watchlist source filter to the pipeline runner (#621)", async () => {

@@ -1,3 +1,4 @@
+import type { AccountPlan } from "@shared/types";
 import { redirectToSignIn } from "@client/lib/auth-navigation";
 import type {
   AuthUser,
@@ -197,12 +198,20 @@ export async function createUserInvitation(input: {
   label: string;
   permissions?: Partial<UserPermissions>;
   expiresInDays?: number;
+  plan?: AccountPlan;
 }): Promise<CreatedUserInvitation> {
   const result = await fetchApi<{ invitation: CreatedUserInvitation }>("/workspaces/invitations", {
     method: "POST",
     body: JSON.stringify(input),
   });
   return result.invitation;
+}
+
+export async function setWorkspaceUserPlan(userId: string, plan: AccountPlan): Promise<void> {
+  await fetchApi(`/workspaces/users/${encodeURIComponent(userId)}/plan`, {
+    method: "PATCH",
+    body: JSON.stringify({ plan }),
+  });
 }
 
 export async function deleteWorkspaceUser(userId: string): Promise<void> {

@@ -81,7 +81,8 @@ describe("Model Selection Logic", () => {
       plan: "free",
       platformAiIncluded: false,
       userEditableLlmSettings: true,
-      hostedLimits: {} as never,
+      creditMills: 500,
+      grantedPlan: null,
       subscription: null,
     });
 
@@ -250,7 +251,8 @@ describe("Model Selection Logic", () => {
         plan: "free",
         platformAiIncluded: true,
         userEditableLlmSettings: false,
-        hostedLimits: {} as never,
+        creditMills: 500,
+        grantedPlan: null,
         subscription: null,
       });
       vi.mocked(settingsRepo.getAllSettings).mockResolvedValue({

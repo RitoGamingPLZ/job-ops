@@ -6,6 +6,7 @@ const HOSTED_TENANT_ID_ENV_KEY = "JOBOPS_HOSTED_TENANT_ID";
 const HOSTED_SIGNUPS_ENV_KEY = "JOBOPS_HOSTED_SIGNUPS_ENABLED";
 const HOSTED_PLATFORM_LLM_ENV_KEY = "JOBOPS_HOSTED_PLATFORM_LLM_ENABLED";
 const HOSTED_QUOTAS_ENV_KEY = "JOBOPS_HOSTED_QUOTAS_ENABLED";
+const BILLING_ENV_KEY = "JOBOPS_BILLING_ENABLED";
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
 const FALSE_VALUES = new Set(["0", "false", "no", "off", ""]);
@@ -41,6 +42,7 @@ function buildCapabilities(args: {
   hostedSignupsEnabled: boolean;
   hostedPlatformLlmEnabled: boolean;
   hostedQuotasEnabled: boolean;
+  localBillingEnabled: boolean;
 }): JobOpsAppCapabilities {
   const hostedMode = args.appMode === "hosted";
   const platformLlm = hostedMode && args.hostedPlatformLlmEnabled;
@@ -48,7 +50,8 @@ function buildCapabilities(args: {
   return {
     hostedSignups: hostedMode && args.hostedSignupsEnabled,
     platformLlm,
-    quotas: hostedMode && args.hostedQuotasEnabled,
+    quotas: hostedMode ? args.hostedQuotasEnabled : args.localBillingEnabled,
+    billing: hostedMode || args.localBillingEnabled,
     userEditableLlmSettings: !platformLlm,
   };
 }
@@ -66,6 +69,7 @@ export function getJobOpsAppConfig(env: EnvSource = process.env): JobOpsAppConfi
     hostedSignupsEnabled: parseBooleanFlag(env, HOSTED_SIGNUPS_ENV_KEY),
     hostedPlatformLlmEnabled: parseBooleanFlag(env, HOSTED_PLATFORM_LLM_ENV_KEY),
     hostedQuotasEnabled: parseBooleanFlag(env, HOSTED_QUOTAS_ENV_KEY),
+    localBillingEnabled: parseBooleanFlag(env, BILLING_ENV_KEY),
   });
 
   return {

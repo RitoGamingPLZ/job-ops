@@ -19,6 +19,7 @@ import {
   extractPdfText,
   PdfTextExtractionError,
 } from "@server/services/document-text-extraction";
+import { withHostedUsageReservation } from "@server/services/hosted-usage";
 import { ClaudeCliClient } from "@server/services/llm/claude-cli/client";
 import { CodexClient } from "@server/services/llm/codex/client";
 import { GeminiCliClient } from "@server/services/llm/gemini-cli/client";
@@ -1735,6 +1736,13 @@ async function extractResumeFromProvider(args: {
   return extractWithGemini(args);
 }
 
+/** Reading a file with the model is charged like other AI writing; a failed read is refunded. */
+function extractCharged(args: Parameters<typeof extractResumeFromProvider>[0]): Promise<string> {
+  return withHostedUsageReservation({ action: "tailoring" }, async () => ({
+    result: await extractResumeFromProvider(args),
+  }));
+}
+
 export async function importDesignResumeFromFile(
   input: ResumeImportFileInput,
 ): Promise<DesignResumeDocument> {
@@ -1844,7 +1852,7 @@ export async function importDesignResumeFromFile(
     let rawText: string;
     try {
       const providerExtractionStartedAt = Date.now();
-      rawText = await extractResumeFromProvider({
+      rawText = await extractCharged({
         provider,
         apiKey: runtime.apiKey ?? "",
         baseUrl: runtime.baseUrl,
@@ -1899,7 +1907,7 @@ export async function importDesignResumeFromFile(
         documentTextChars: documentText.length,
       });
       const fallbackProviderExtractionStartedAt = Date.now();
-      rawText = await extractResumeFromProvider({
+      rawText = await extractCharged({
         provider,
         apiKey: runtime.apiKey ?? "",
         baseUrl: runtime.baseUrl,

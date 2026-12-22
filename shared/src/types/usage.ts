@@ -4,6 +4,8 @@ export const HOSTED_USAGE_ACTIONS = [
   "tailoring",
   "ghostwriter",
   "pdf_export",
+  "application",
+  "job_score",
 ] as const;
 
 export type HostedUsageAction = (typeof HOSTED_USAGE_ACTIONS)[number];
@@ -20,6 +22,9 @@ export interface HostedUsageActionSummary {
 }
 
 export interface HostedUsageSummary {
+  /** This month's credit and how much of it is used, in mills (thousandths of a dollar). */
+  creditMills: number | null;
+  spentMills: number;
   tenantId: string | null;
   userId: string | null;
   period: string;

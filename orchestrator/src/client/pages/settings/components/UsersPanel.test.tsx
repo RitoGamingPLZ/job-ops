@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UsersPanel } from "./UsersPanel";
 
 vi.mock("@client/api", () => ({
+  getAppStatus: vi.fn(async () => ({ capabilities: { billing: false } })),
   createWorkspaceUser: vi.fn(),
   listWorkspaceUsers: vi.fn(),
   deleteWorkspaceUser: vi.fn(),

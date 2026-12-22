@@ -1,3 +1,4 @@
+import { PLAN_LABELS } from "@shared/types";
 import { downloadBlob } from "@client/lib/download-blob";
 import * as api from "@client/api";
 import { PageHeader } from "@client/components/layout";
@@ -8,6 +9,7 @@ import {
   sectionWorkspaceItemMatchesSearch,
 } from "@client/components/section-workspace/SectionWorkspace";
 import { useUpdateSettingsMutation } from "@client/hooks/queries/useSettingsMutation";
+import { AgentAccessSection } from "@client/pages/settings/components/AgentAccessSection";
 import { ApplicationAnswersSection } from "@client/pages/settings/components/ApplicationAnswersSection";
 import { ApplyRecipesSection } from "@client/pages/settings/components/ApplyRecipesSection";
 import { BackupSettingsSection } from "@client/pages/settings/components/BackupSettingsSection";
@@ -92,6 +94,7 @@ const DEFAULT_FORM_VALUES: UpdateSettingsInput = {
 type LlmProviderValue = LlmProviderId | null;
 type SettingsSectionId =
   | "billing"
+  | "agent-access"
   | "model"
   | "gemini-usage"
   | "global-gemini-usage"
@@ -148,8 +151,14 @@ const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
       {
         id: "billing",
         label: "Plan & Billing",
-        description: "Your hosted plan, included AI, and Stripe subscription.",
+        description: "Your plan, monthly usage credit and Stripe subscription.",
         searchTerms: ["plan", "billing", "subscription", "stripe", "pro"],
+      },
+      {
+        id: "agent-access",
+        label: "AI Agents",
+        description: "Let an AI assistant use your account over MCP.",
+        searchTerms: ["agent", "mcp", "api key", "claude", "chatgpt", "connect", "oauth"],
       },
     ],
   },
@@ -317,6 +326,7 @@ const SECTION_FIELD_MAP: Record<SettingsSectionId, Array<keyof UpdateSettingsInp
   "gemini-usage": [],
   "application-answers": [],
   "apply-recipes": [],
+  "agent-access": [],
   "global-gemini-usage": [],
   model: [
     "llmProvider",
@@ -766,10 +776,11 @@ export const SettingsPage: React.FC = () => {
     queryFn: api.getAppStatus,
   });
   const isHostedMode = appStatusQuery.data?.appMode === "hosted";
+  const isBillingEnabled = Boolean(appStatusQuery.data?.capabilities.billing);
   const billingQuery = useQuery({
     queryKey: queryKeys.billing.status(),
     queryFn: api.getBillingStatus,
-    enabled: isHostedMode,
+    enabled: isBillingEnabled,
   });
   const currentUserQuery = useQuery({
     queryKey: queryKeys.auth.currentUser(),
@@ -1189,7 +1200,7 @@ export const SettingsPage: React.FC = () => {
         items: group.items
           .filter(
             (item) =>
-              (item.id !== "billing" || isHostedMode) &&
+              (item.id !== "billing" || isBillingEnabled) &&
               (item.id !== "webhooks" || canUseWebhooks) &&
               (item.id !== "resume-pdf" || canUseResumes) &&
               // Outside hosted mode the daily search schedule belongs to the admin.
@@ -1218,6 +1229,7 @@ export const SettingsPage: React.FC = () => {
       canUseWebhooks,
       isAdminConsole,
       isHostedMode,
+      isBillingEnabled,
       isSystemAdmin,
     ],
   );
@@ -1286,9 +1298,9 @@ export const SettingsPage: React.FC = () => {
       case "billing":
         return billingQuery.data
           ? {
-              label: billingQuery.data.plan === "pro" ? "Pro" : "Free",
+              label: PLAN_LABELS[billingQuery.data.plan],
               variant:
-                billingQuery.data.plan === "pro" ? ("outline" as const) : ("secondary" as const),
+                billingQuery.data.plan === "free" ? ("secondary" as const) : ("outline" as const),
             }
           : null;
       case "model":
@@ -1343,6 +1355,7 @@ export const SettingsPage: React.FC = () => {
     activeSection === "gemini-usage" ||
     activeSection === "global-gemini-usage" ||
     activeSection === "application-answers" ||
+    activeSection === "agent-access" ||
     activeSection === "apply-recipes";
 
   let activeSectionContent: React.ReactNode;
@@ -1357,6 +1370,9 @@ export const SettingsPage: React.FC = () => {
         />
       );
       break;
+    case "agent-access":
+      activeSectionContent = <AgentAccessSection />;
+      break;
     case "application-answers":
       activeSectionContent = <ApplicationAnswersSection />;
       break;
@@ -1369,7 +1385,7 @@ export const SettingsPage: React.FC = () => {
           status={billingQuery.data}
           isLoading={billingQuery.isLoading}
           isBusy={isBillingBusy}
-          onUpgrade={() => void openStripe(api.createBillingCheckout)}
+          onUpgrade={(plan) => void openStripe(() => api.createBillingCheckout(plan))}
           onManage={() => void openStripe(api.createBillingPortal)}
         />
       );

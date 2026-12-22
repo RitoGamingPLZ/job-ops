@@ -10,11 +10,12 @@ import {
 import { getHostedUsageSummary } from "@server/services/hosted-usage";
 import type { BillingStatusResponse } from "@shared/types";
 import { Router } from "express";
+import { z } from "zod";
 
 export const billingRouter = Router();
 
 billingRouter.use((_req, _res, next) => {
-  next(getJobOpsAppConfig().appMode === "hosted" ? undefined : notFound("Route not found"));
+  next(getJobOpsAppConfig().capabilities.billing ? undefined : notFound("Route not found"));
 });
 
 billingRouter.get(
@@ -24,19 +25,18 @@ billingRouter.get(
       getCurrentAccountEntitlements(),
       getHostedUsageSummary(),
     ]);
-    const data: BillingStatusResponse = {
-      ...entitlements,
-      priceGbpMonthly: 30,
-      usage,
-    };
+    const data: BillingStatusResponse = { ...entitlements, usage };
     ok(res, data);
   }),
 );
 
 billingRouter.post(
   "/checkout",
-  asyncRoute(async (_req, res) => {
-    ok(res, await createCheckoutSession());
+  asyncRoute(async (req, res) => {
+    const { plan } = z
+      .object({ plan: z.enum(["starter", "pro"]).default("starter") })
+      .parse(req.body ?? {});
+    ok(res, await createCheckoutSession(undefined, plan));
   }),
 );
 

@@ -19,6 +19,8 @@ import {
   tenantHasServerCredentialAccess,
   tenantHasSystemAdmin,
 } from "@server/repositories/users";
+import { getEntitlementsFor } from "@server/services/account-entitlements";
+import { billedLocalAccount } from "@server/services/billed-account";
 import { currentUserHasPermission } from "@server/services/user-permissions";
 
 const ADMIN_TENANT_TTL_MS = 30_000;
@@ -68,6 +70,11 @@ export async function canUseDefaultModel(): Promise<boolean> {
   const tenantId = getTenantId();
   const userId = getUserId();
   if (!tenantId && !userId) return true;
+  // A paid or granted plan includes the model; its monthly quota bounds the spend.
+  if (getJobOpsAppStatus().capabilities.billing) {
+    const account = await billedLocalAccount();
+    if (account && (await getEntitlementsFor(account)).plan !== "free") return true;
+  }
   if (userId) return currentUserHasPermission("defaultModel");
   if (!tenantId) return false;
 

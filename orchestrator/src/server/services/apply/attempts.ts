@@ -10,9 +10,11 @@ import {
   type ApplyRunRequest,
   type ApplyRunResult,
 } from "@server/apply/wire";
+import { getJobOpsAppConfig } from "@server/config/app-mode";
 import * as jobsRepo from "@server/repositories/jobs";
 import {
   appendApplicationAttemptSteps,
+  countApplicationAttemptFills,
   countApplicationAttemptsSince,
   createApplicationAttempt,
   findOpenApplicationAttempt,
@@ -37,6 +39,7 @@ import {
   saveLearnedPatch,
 } from "@server/repositories/apply-recipes";
 import { transitionStage } from "@server/services/applicationTracking";
+import { reserveHostedUsage, settleHostedUsageReservation } from "@server/services/hosted-usage";
 import { recordGeminiResponse } from "@server/services/llm/gemini-usage";
 import { resolveLlmRuntimeSettings } from "@server/services/modelSelection";
 import { getProfile } from "@server/services/profile";
@@ -68,6 +71,8 @@ import { resolveApplyTarget } from "./targets";
  * `submitted_unverified` for a person to check.
  */
 const DAILY_ATTEMPT_LIMIT = 20;
+/** One charged application covers this many fills; each one costs a browser run and AI calls. */
+const MAX_CHARGED_FILLS = 6;
 const FILL_TIMEOUT_MS = 185_000;
 const SUBMIT_TIMEOUT_MS = 130_000;
 /** A run that has not reported back after this long was lost with its process. */
@@ -263,7 +268,7 @@ function reviewReasons(
   const reasons = new Set<ApplicationReviewReason>([
     ...result.reviewReasons,
     ...parseJson<ApplicationReviewReason[]>(row.reviewReasonsJson, []).filter(
-      (reason) => reason === "drift",
+      (reason) => reason === "drift" || reason === "always_review",
     ),
   ]);
   // The person asked to review every application.
@@ -624,6 +629,28 @@ async function submitAttempt(attemptId: string): Promise<void> {
 
 // ---- Entry points used by the API ----
 
+/** Nothing an agent started is submitted until the person has seen it. */
+function requireReviewForAgents(attemptId: string): void {
+  if (!getRequestContext()?.viaAgent) return;
+  const row = requireAttempt(attemptId);
+  const reasons = new Set(parseJson<ApplicationReviewReason[]>(row.reviewReasonsJson, []));
+  reasons.add("always_review");
+  updateApplicationAttempt(attemptId, { reviewReasonsJson: JSON.stringify([...reasons]) });
+}
+
+/** The first fill of an application, which is charged unless there was no browser to run it. */
+async function chargedFill(attemptId: string, reservationId: string | undefined): Promise<void> {
+  try {
+    await fillAttempt(attemptId);
+  } finally {
+    if (reservationId) {
+      const row = getApplicationAttemptRow(attemptId);
+      const neverRan = row?.status === "failed" && row.errorCode === "browser_unavailable";
+      await settleHostedUsageReservation({ reservationId, usedUnits: neverRan ? 0 : 1 });
+    }
+  }
+}
+
 export async function startApplication(jobId: string): Promise<ApplicationAttempt> {
   const job = await jobsRepo.getJobById(jobId);
   if (!job) throw notFound("Job not found");
@@ -637,9 +664,16 @@ export async function startApplication(jobId: string): Promise<ApplicationAttemp
   if (countApplicationAttemptsSince(since) >= DAILY_ATTEMPT_LIMIT)
     throw tooManyRequests("Daily application limit reached. Try again tomorrow.");
 
+  const reservationId = (await reserveHostedUsage({ action: "application" })).reservation?.id;
+  // Another request may have started this application while the credit was being reserved.
+  if (findOpenApplicationAttempt(jobId)) {
+    if (reservationId) await settleHostedUsageReservation({ reservationId, usedUnits: 0 });
+    throw conflict("An application is already in progress for this job.");
+  }
   const row = createApplicationAttempt(jobId);
+  requireReviewForAgents(row.id);
   transitionApplicationAttempt(row.id, ["queued"], { status: "running" });
-  inBackground(row, () => fillAttempt(row.id));
+  inBackground(row, () => chargedFill(row.id, reservationId));
   return toApplicationAttempt(requireAttempt(row.id));
 }
 
@@ -677,7 +711,20 @@ export async function answerMissingFields(
   );
   const unknown = answers.find((answer) => !missing.has(answer.questionKey));
   if (unknown) throw unprocessableEntity("That question is not part of this application.");
-  saveApplicationAnswers(answers);
+  if (
+    getJobOpsAppConfig().capabilities.quotas &&
+    countApplicationAttemptFills(row.id) >= MAX_CHARGED_FILLS
+  )
+    throw conflict(
+      "This form has been filled too many times. Finish it on the company's site, or cancel and start again.",
+    );
+  // Answers that came through an agent are shown to the person again before each later use.
+  saveApplicationAnswers(
+    getRequestContext()?.viaAgent
+      ? answers.map((answer) => ({ ...answer, askEveryTime: true }))
+      : answers,
+  );
+  requireReviewForAgents(row.id);
   if (
     !transitionApplicationAttempt(row.id, ["needs_input"], {
       status: "running",

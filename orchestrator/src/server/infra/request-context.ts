@@ -10,6 +10,8 @@ export type RequestContext = {
   isSystemAdmin?: boolean;
   analyticsSessionId?: string;
   requestUserAgent?: string;
+  /** The request came from an AI agent's key, not the person's own session. */
+  viaAgent?: boolean;
 };
 
 const storage = new AsyncLocalStorage<RequestContext>();

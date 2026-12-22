@@ -222,6 +222,7 @@ describe("OnboardingPage", () => {
         platformLlm: false,
         quotas: false,
         userEditableLlmSettings: true,
+        billing: false,
       },
       hostedTenantConfigured: false,
     });

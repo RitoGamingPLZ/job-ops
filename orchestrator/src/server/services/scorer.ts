@@ -259,7 +259,7 @@ export async function scoreJobSuitability(
   options: { scoringInstructions?: string; skipHostedUsage?: boolean } = {},
 ): Promise<SuitabilityResult> {
   if (!options.skipHostedUsage) {
-    return withHostedUsageReservation({ action: "tailoring" }, async () => ({
+    return withHostedUsageReservation({ action: "job_score" }, async () => ({
       result: await scoreJobSuitability(job, profile, {
         ...options,
         skipHostedUsage: true,
