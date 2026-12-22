@@ -493,6 +493,8 @@ export async function runPipeline(
 
       ensureNotCancelled(scopeKey);
       jobsDiscovered = discoveredJobs.length;
+      // The search itself has run: a later cancel or failure does not refund it.
+      pipelineUsageUnits = 1;
       const remainingJobs =
         incrementallyImportedUrls.size === 0
           ? discoveredJobs
@@ -526,7 +528,6 @@ export async function runPipeline(
           ({ scoredJobs } = await scoreJobsStep({
             profile,
             scoringInstructions: mergedConfig.scoringInstructions,
-            hostedUsageReserved: true,
             shouldCancel: () => getPipelineState(scopeKey).cancelRequestedAt !== null,
           }));
           break;

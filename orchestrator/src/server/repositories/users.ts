@@ -5,6 +5,7 @@ import { DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME } from "@server/tenancy/constant
 import {
   ALL_USER_PERMISSIONS_GRANTED,
   type AuthUser as SharedAuthUser,
+  type PaidPlan,
   type UserPermissions,
   resolveUserPermissions,
 } from "@shared/types";
@@ -70,6 +71,7 @@ function mapUser(row: {
   isDisabled: boolean;
   mustChangePassword: boolean;
   permissions: string | null;
+  grantedPlan: PaidPlan | null;
   passwordHash: string | null;
   workspaceId: string;
   workspaceName: string;
@@ -85,6 +87,7 @@ function mapUser(row: {
     hasPassword: row.passwordHash !== null,
     mustChangePassword: row.mustChangePassword,
     permissions: effectivePermissions(row.isSystemAdmin, row.permissions),
+    grantedPlan: row.grantedPlan,
     workspaceId: row.workspaceId,
     workspaceName: row.workspaceName,
     createdAt: row.createdAt,
@@ -131,6 +134,7 @@ function selectUsersWithWorkspace() {
       isDisabled: users.isDisabled,
       mustChangePassword: users.mustChangePassword,
       permissions: users.permissions,
+      grantedPlan: users.grantedPlan,
       passwordHash: users.passwordHash,
       workspaceId: tenantMemberships.tenantId,
       workspaceName: tenants.name,
@@ -197,6 +201,7 @@ function insertUserWithMembership(
     isSystemAdmin?: boolean;
     mustChangePassword?: boolean;
     permissions?: string | null;
+    grantedPlan?: PaidPlan | null;
     now: string;
   },
 ): void {
@@ -213,6 +218,7 @@ function insertUserWithMembership(
         ? { mustChangePassword: input.mustChangePassword }
         : {}),
       ...(input.permissions !== undefined ? { permissions: input.permissions } : {}),
+      ...(input.grantedPlan ? { grantedPlan: input.grantedPlan } : {}),
       createdAt: input.now,
       updatedAt: input.now,
     })
@@ -236,7 +242,38 @@ async function loadCreatedUser(userId: string): Promise<PublicUser> {
   return user;
 }
 
+/** A plan an admin gave this account without payment. */
+export async function getGrantedPlan(userId: string): Promise<PaidPlan | null> {
+  const [row] = await db
+    .select({ plan: users.grantedPlan })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return row?.plan ?? null;
+}
+
+export async function setGrantedPlan(userId: string, plan: PaidPlan | null): Promise<boolean> {
+  const updated = await db
+    .update(users)
+    .set({ grantedPlan: plan, updatedAt: new Date().toISOString() })
+    .where(eq(users.id, userId))
+    .returning({ id: users.id });
+  return updated.length > 0;
+}
+
+/** The workspace's only member, for work that runs without a signed-in user. */
+export async function getSoleMember(tenantId: string) {
+  const members = await db
+    .select({ id: users.id, isSystemAdmin: users.isSystemAdmin })
+    .from(tenantMemberships)
+    .innerJoin(users, eq(users.id, tenantMemberships.userId))
+    .where(eq(tenantMemberships.tenantId, tenantId))
+    .limit(2);
+  return members.length === 1 ? members[0] : null;
+}
+
 export async function createPrivateWorkspaceUser(input: {
+  grantedPlan?: PaidPlan | null;
   username: string;
   password: string;
   displayName?: string | null;
@@ -276,6 +313,7 @@ export async function createPrivateWorkspaceUser(input: {
         ? JSON.stringify({ ...resolveUserPermissions(null), ...input.permissions })
         : null,
       now,
+      grantedPlan: input.grantedPlan,
     });
   });
 

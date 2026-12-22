@@ -83,7 +83,7 @@ const parentSchema = z
 const selectionSchema = z
   .object({
     // Asked for first so the model reads the job before choosing; not stored.
-    jobRequirements: z.array(z.string().max(500)).max(50).optional(),
+    jobRequirements: z.array(z.string()).optional().catch(undefined),
     headline: z.string().trim().min(1).max(500),
     summary: z.string().trim().min(1).max(10_000),
     experience: z.array(parentSchema).max(200),

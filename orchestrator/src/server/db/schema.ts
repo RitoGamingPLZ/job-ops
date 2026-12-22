@@ -49,6 +49,8 @@ export const users = sqliteTable(
       .default(false),
     // JSON object of per-user permission overrides; absent keys fall back to the defaults.
     permissions: text("permissions"),
+    // A plan given by an admin, which needs no payment.
+    grantedPlan: text("granted_plan", { enum: ["starter", "pro"] }),
     createdAt: text("created_at")
       .notNull()
       .default(sql`(datetime('now'))`),
@@ -71,6 +73,7 @@ export const userInvitations = sqliteTable("user_invitations", {
   token: text("token"),
   label: text("label").notNull(),
   permissions: text("permissions").notNull().default("{}"),
+  grantedPlan: text("granted_plan", { enum: ["starter", "pro"] }),
   expiresAt: text("expires_at").notNull(),
   createdByUserId: text("created_by_user_id"),
   createdAt: text("created_at")
@@ -185,7 +188,7 @@ export const accountSubscriptions = sqliteTable(
 const HOSTED_USAGE_RESERVATION_STATUSES = ["reserved", "settled", "refunded"] as const;
 
 export const hostedUsageCounters = sqliteTable(
-  "hosted_usage_counters",
+  "usage_counters",
   {
     id: text("id").primaryKey(),
     tenantId: text("tenant_id")
@@ -207,19 +210,17 @@ export const hostedUsageCounters = sqliteTable(
       .default(sql`(datetime('now'))`),
   },
   (table) => ({
-    tenantUserPeriodActionUnique: uniqueIndex(
-      "idx_hosted_usage_counters_tenant_user_period_action_unique",
-    ).on(table.tenantId, table.userId, table.period, table.action),
-    tenantUserPeriodIndex: index("idx_hosted_usage_counters_tenant_user_period").on(
+    tenantUserPeriodActionUnique: uniqueIndex("idx_usage_counters_scope_action").on(
       table.tenantId,
       table.userId,
       table.period,
+      table.action,
     ),
   }),
 );
 
 export const hostedUsageReservations = sqliteTable(
-  "hosted_usage_reservations",
+  "usage_reservations",
   {
     id: text("id").primaryKey(),
     tenantId: text("tenant_id")
@@ -247,14 +248,18 @@ export const hostedUsageReservations = sqliteTable(
       .default(sql`(datetime('now'))`),
   },
   (table) => ({
-    tenantUserPeriodIndex: index("idx_hosted_usage_reservations_tenant_user_period").on(
+    tenantUserPeriodIndex: index("idx_usage_reservations_scope").on(
       table.tenantId,
       table.userId,
       table.period,
     ),
-    tenantUserPeriodActionIdempotencyUnique: uniqueIndex(
-      "idx_hosted_usage_reservations_idempotency_unique",
-    ).on(table.tenantId, table.userId, table.period, table.action, table.idempotencyKey),
+    tenantUserPeriodActionIdempotencyUnique: uniqueIndex("idx_usage_reservations_idempotency").on(
+      table.tenantId,
+      table.userId,
+      table.period,
+      table.action,
+      table.idempotencyKey,
+    ),
   }),
 );
 
@@ -1584,3 +1589,53 @@ export const applicationPreferences = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.userId] })],
 );
+
+/** Keys AI agents sign in with: made by hand in Settings, or issued through OAuth. Only hashes are kept. */
+export const agentKeys = sqliteTable(
+  "agent_keys",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    hint: text("hint").notNull(),
+    clientId: text("client_id"),
+    refreshHash: text("refresh_hash"),
+    expiresAt: integer("expires_at"),
+    lastUsedAt: integer("last_used_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => ({
+    tokenIndex: uniqueIndex("idx_agent_keys_token").on(table.tokenHash),
+    refreshIndex: index("idx_agent_keys_refresh").on(table.refreshHash),
+    userIndex: index("idx_agent_keys_user").on(table.tenantId, table.userId),
+  }),
+);
+
+export const oauthClients = sqliteTable("oauth_clients", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  redirectUrisJson: text("redirect_uris_json").notNull(),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const oauthCodes = sqliteTable("oauth_codes", {
+  codeHash: text("code_hash").primaryKey(),
+  clientId: text("client_id")
+    .notNull()
+    .references(() => oauthClients.id, { onDelete: "cascade" }),
+  tenantId: text("tenant_id")
+    .notNull()
+    .references(() => tenants.id, { onDelete: "cascade" }),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  redirectUri: text("redirect_uri").notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+});

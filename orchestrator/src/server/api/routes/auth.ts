@@ -338,6 +338,7 @@ authRouter.post(
         isSystemAdmin: false,
         mustChangePassword: false,
         permissions: invitationsRepo.permissionsOfInvitation(invitation),
+        grantedPlan: invitation.grantedPlan,
       });
     } catch (error) {
       await invitationsRepo.releaseInvitation(invitation.id);

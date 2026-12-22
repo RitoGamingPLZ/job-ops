@@ -116,6 +116,19 @@ export class AppStore extends DurableObject<Env> {
       backupR2Bucket: this.env.BACKUP_BUCKET ?? null,
       env: this.env as unknown as Record<string, unknown>,
       port: DO_EXPRESS_PORT,
+      // MCP tools call the app's own API; hand those requests straight back to Express.
+      internalDispatch: async ({ method, path, headers, body }) => {
+        const response = await handleAsNodeRequest(
+          DO_EXPRESS_PORT,
+          new Request(`https://${headers.host}${path}`, { method, headers, body }),
+          this.env,
+        );
+        return {
+          status: response.status,
+          contentType: response.headers.get("content-type") ?? "",
+          body: Buffer.from(await response.arrayBuffer()),
+        };
+      },
       remoteRunContainerExtractor: async (request) => {
         const namespace = this.env.SCRAPER_CONTAINER;
         const secret = resolveInternalContainerSecret(this.env);

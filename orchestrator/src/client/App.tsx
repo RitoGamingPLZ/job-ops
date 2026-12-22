@@ -28,6 +28,7 @@ import { GmailOauthCallbackPage } from "./pages/GmailOauthCallbackPage";
 import { HomePage } from "./pages/HomePage";
 import { InProgressBoardPage } from "./pages/InProgressBoardPage";
 import { JobPage } from "./pages/JobPage";
+import { OauthAuthorizePage } from "./pages/OauthAuthorizePage";
 import { OfflinePage } from "./pages/OfflinePage";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { DailySearchPage } from "./pages/DailySearchPage";
@@ -59,7 +60,12 @@ const REDIRECTS: Array<{ from: string; to: string }> = [
 ];
 
 /** Full-screen pages that render without the app sidebar. */
-const STANDALONE_PATHS = new Set(["/onboarding", "/offline", "/oauth/gmail/callback"]);
+const STANDALONE_PATHS = new Set([
+  "/onboarding",
+  "/offline",
+  "/oauth/gmail/callback",
+  "/oauth/authorize",
+]);
 
 const DEMO_WAITLIST_BANNER_DISMISSED_KEY = "jobops.demoWaitlistBannerDismissed";
 
@@ -199,6 +205,7 @@ export const App: React.FC = () => {
                           }
                         />
                         <Route path="/oauth/gmail/callback" element={<GmailOauthCallbackPage />} />
+                        <Route path="/oauth/authorize" element={<OauthAuthorizePage />} />
                         <Route
                           path="/job/:id"
                           element={

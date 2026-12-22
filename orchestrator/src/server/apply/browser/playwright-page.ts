@@ -153,6 +153,8 @@ export class PlaywrightApplyPage implements ApplyPage {
       field.control === "select"
         ? element.evaluate(
             (node) => (node as HTMLSelectElement).selectedOptions[0]?.textContent ?? "",
+            undefined,
+            { timeout: 1_000 },
           )
         : element.inputValue({ timeout: 1_000 })
     ).catch(() => null);

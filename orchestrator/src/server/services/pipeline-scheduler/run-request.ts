@@ -137,11 +137,11 @@ export async function startRequestedPipeline(config: PipelineRunRequest, remembe
   const searchTermsState = await ensurePipelineSearchTerms({
     requestedSearchTerms: config.searchTerms,
   });
+  const canUseWatchlist = await currentUserHasPermission("watchlist");
   const pipelineUsage = await reserveHostedUsage({
     action: "pipeline_run",
   });
 
-  const canUseWatchlist = await currentUserHasPermission("watchlist");
   const effectiveWatchlistSelectedSourceIds = canUseWatchlist
     ? config.watchlistSelectedSourceIds
     : [];
@@ -185,10 +185,19 @@ export async function startRequestedPipeline(config: PipelineRunRequest, remembe
             error: sanitizeUnknown(result.error),
           });
       })
-      .catch((error) => {
+      .catch(async (error) => {
         logger.error("Background pipeline run failed", {
           error: sanitizeUnknown(error),
         });
+        // It failed before the run could settle its own usage (settling twice does nothing).
+        if (pipelineUsage.reservation)
+          await settleHostedUsageReservation({
+            reservationId: pipelineUsage.reservation.id,
+            usedUnits: 0,
+          });
+      })
+      .catch((error) => {
+        logger.error("Could not refund a failed pipeline run", { error: sanitizeUnknown(error) });
       });
   });
   return searchTermsState;

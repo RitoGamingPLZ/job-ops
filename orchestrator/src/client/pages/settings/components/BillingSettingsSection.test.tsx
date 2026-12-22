@@ -3,176 +3,93 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { BillingSettingsSection } from "./BillingSettingsSection";
 
-const limits = {
-  job_search: 100,
-  pipeline_run: 25,
-  tailoring: 250,
-  ghostwriter: 250,
-  pdf_export: 250,
-};
-
 const usage: BillingStatusResponse["usage"] = {
   tenantId: "tenant_default",
   userId: "alice",
-  period: "2026-09",
+  period: "2026-12",
   quotasEnabled: true,
+  creditMills: 500,
+  spentMills: 450,
   actions: [
     {
-      action: "job_search",
-      period: "2026-09",
-      usedUnits: 79,
-      reservedUnits: 1,
-      limitUnits: 100,
-      availableUnits: 20,
-    },
-    {
-      action: "pipeline_run",
-      period: "2026-09",
-      usedUnits: 6,
-      reservedUnits: 0,
-      limitUnits: 25,
-      availableUnits: 19,
-    },
-    {
       action: "tailoring",
-      period: "2026-09",
-      usedUnits: 81,
+      period: "2026-12",
+      usedUnits: 9,
       reservedUnits: 0,
-      limitUnits: 250,
-      availableUnits: 169,
-    },
-    {
-      action: "ghostwriter",
-      period: "2026-09",
-      usedUnits: 12,
-      reservedUnits: 0,
-      limitUnits: 250,
-      availableUnits: 238,
-    },
-    {
-      action: "pdf_export",
-      period: "2026-09",
-      usedUnits: 250,
-      reservedUnits: 0,
-      limitUnits: 250,
-      availableUnits: 0,
+      limitUnits: 10,
+      availableUnits: 1,
     },
   ],
 };
 
+const free: BillingStatusResponse = {
+  plan: "free",
+  grantedPlan: null,
+  platformAiIncluded: false,
+  userEditableLlmSettings: true,
+  creditMills: 500,
+  subscription: null,
+  usage,
+};
+
+function view(status: BillingStatusResponse) {
+  const onUpgrade = vi.fn();
+  const onManage = vi.fn();
+  render(
+    <BillingSettingsSection
+      status={status}
+      isLoading={false}
+      isBusy={false}
+      onUpgrade={onUpgrade}
+      onManage={onManage}
+    />,
+  );
+  return { onUpgrade, onManage };
+}
+
 describe("BillingSettingsSection", () => {
-  it("renders Free with the fixed £30 upgrade action", () => {
-    const onUpgrade = vi.fn();
-    render(
-      <BillingSettingsSection
-        status={{
-          plan: "free",
-          platformAiIncluded: true,
-          userEditableLlmSettings: false,
-          hostedLimits: limits,
-          subscription: null,
-          priceGbpMonthly: 30,
-          usage,
-        }}
-        isLoading={false}
-        isBusy={false}
-        onUpgrade={onUpgrade}
-        onManage={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByRole("heading", { name: "Free" })).toBeVisible();
-    expect(screen.getByText(/Included AI with lower/)).toBeVisible();
-    expect(screen.getByText(/£30/)).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Monthly usage" })).toBeVisible();
-    expect(screen.getByText("80 / 100")).toBeVisible();
-    const jobSearchMeter = screen.getByRole("progressbar", {
-      name: "Job-source searches usage",
+  it("lets someone whose first payment expired subscribe again", () => {
+    view({
+      ...free,
+      subscription: {
+        status: "incomplete_expired",
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+      },
     });
-    expect(jobSearchMeter).toHaveAttribute("aria-valuetext", "80 of 100 used");
-    expect(jobSearchMeter).toHaveClass("[&>div]:bg-warning");
-    expect(screen.getByRole("progressbar", { name: "PDF exports usage" })).toHaveClass(
-      "[&>div]:bg-destructive",
-    );
-    expect(screen.getAllByRole("progressbar")).toHaveLength(5);
-    fireEvent.click(screen.getByRole("button", { name: "Upgrade to Pro" }));
-    expect(onUpgrade).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Starter · $10 / month" })).toBeEnabled();
   });
 
-  it("renders active Pro with higher limits and portal action", () => {
-    render(
-      <BillingSettingsSection
-        status={{
-          plan: "pro",
-          platformAiIncluded: true,
-          userEditableLlmSettings: false,
-          hostedLimits: { ...limits, job_search: 500 },
-          subscription: {
-            status: "active",
-            currentPeriodEnd: 1_800_000_000,
-            cancelAtPeriodEnd: false,
-          },
-          priceGbpMonthly: 30,
-          usage,
-        }}
-        isLoading={false}
-        isBusy={false}
-        onUpgrade={vi.fn()}
-        onManage={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByRole("heading", { name: "Pro" })).toBeVisible();
-    expect(screen.getByText(/Included AI with higher/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Manage subscription" })).toBeVisible();
+  it("offers both paid plans and shows what the credit has bought", () => {
+    const { onUpgrade } = view(free);
+    expect(screen.getByRole("heading", { name: "Free" })).toBeVisible();
+    expect(screen.getByText("$0.45 of $0.50 used")).toBeVisible();
+    expect(screen.getByText("$0.050")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Starter · $10 / month" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pro · $20 / month" }));
+    expect(onUpgrade.mock.calls).toEqual([["starter"], ["pro"]]);
   });
 
-  it("shows scheduled cancellation while retaining Pro", () => {
-    render(
-      <BillingSettingsSection
-        status={{
-          plan: "pro",
-          platformAiIncluded: true,
-          userEditableLlmSettings: false,
-          hostedLimits: { ...limits, job_search: 500 },
-          subscription: {
-            status: "active",
-            currentPeriodEnd: 1_800_000_000,
-            cancelAtPeriodEnd: true,
-          },
-          priceGbpMonthly: 30,
-          usage,
-        }}
-        isLoading={false}
-        isBusy={false}
-        onUpgrade={vi.fn()}
-        onManage={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByRole("heading", { name: "Pro" })).toBeVisible();
-    expect(screen.getByText(/Pro access remains active until/)).toBeVisible();
+  it("sends a subscriber to Stripe to change or cancel", () => {
+    const { onManage } = view({
+      ...free,
+      plan: "pro",
+      creditMills: 20_000,
+      subscription: { status: "active", currentPeriodEnd: 1_800_000_000, cancelAtPeriodEnd: true },
+    });
+    expect(screen.getByText(/remains active until/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }));
+    expect(onManage).toHaveBeenCalledOnce();
   });
 
-  it("explains when hosted quotas are disabled", () => {
-    render(
-      <BillingSettingsSection
-        status={{
-          plan: "free",
-          platformAiIncluded: true,
-          userEditableLlmSettings: false,
-          hostedLimits: limits,
-          subscription: null,
-          priceGbpMonthly: 30,
-          usage: { ...usage, quotasEnabled: false, actions: [] },
-        }}
-        isLoading={false}
-        isBusy={false}
-        onUpgrade={vi.fn()}
-        onManage={vi.fn()}
-      />,
-    );
+  it("asks nothing of someone who was given the top plan", () => {
+    view({ ...free, plan: "pro", grantedPlan: "pro", creditMills: 20_000 });
+    expect(screen.getByText("Free of charge")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
 
+  it("explains when quotas are disabled", () => {
+    view({ ...free, usage: { ...usage, quotasEnabled: false, actions: [] } });
     expect(screen.getByText("Usage limits are not enabled for this workspace.")).toBeVisible();
     expect(screen.queryByRole("progressbar")).toBeNull();
   });

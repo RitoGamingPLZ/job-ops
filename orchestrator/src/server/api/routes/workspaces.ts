@@ -4,6 +4,7 @@ import { asyncRoute, fail, ok } from "@infra/http";
 import { getUserId } from "@infra/request-context";
 import { verifyPassword } from "@server/auth/password";
 import { getJobOpsAppConfig } from "@server/config/app-mode";
+import { deleteUserAgentKeys } from "@server/repositories/agent-access";
 import * as authSessionsRepo from "@server/repositories/auth-sessions";
 import * as invitationsRepo from "@server/repositories/user-invitations";
 import * as usersRepo from "@server/repositories/users";
@@ -31,9 +32,15 @@ const updatePermissionsSchema = z.object({
   permissions: permissionsInputSchema,
 });
 
+// "free" means no grant: the account pays for anything above the free quota.
+const grantablePlanSchema = z.enum(["free", "starter", "pro"]);
+const paidOrNull = (plan: z.infer<typeof grantablePlanSchema> | undefined) =>
+  plan && plan !== "free" ? plan : null;
+
 const createInvitationSchema = z.object({
   label: z.string().trim().min(1).max(120),
   permissions: permissionsInputSchema.optional(),
+  plan: grantablePlanSchema.optional(),
   expiresInDays: z.number().int().min(1).max(invitationsRepo.MAX_INVITATION_TTL_DAYS).optional(),
 });
 
@@ -173,6 +180,25 @@ workspacesRouter.patch(
   }),
 );
 
+workspacesRouter.patch(
+  "/users/:id/plan",
+  asyncRoute(async (req: Request, res: Response) => {
+    if (!requireLocalAdmin(res)) return;
+    const parsed = z.object({ plan: grantablePlanSchema }).safeParse(req.body);
+    if (!parsed.success) {
+      fail(res, badRequest("Invalid request body", parsed.error.flatten()));
+      return;
+    }
+    const userId = req.params.id ?? "";
+    if (!(await usersRepo.setGrantedPlan(userId, paidOrNull(parsed.data.plan)))) {
+      fail(res, notFound("User not found"));
+      return;
+    }
+    clearServerCredentialCache();
+    ok(res, { user: await usersRepo.getUserById(userId) });
+  }),
+);
+
 workspacesRouter.get(
   "/invitations",
   asyncRoute(async (_req: Request, res: Response) => {
@@ -193,6 +219,7 @@ workspacesRouter.post(
     const { invitation, token } = await invitationsRepo.createInvitation({
       label: parsed.data.label,
       permissions: resolveUserPermissions(parsed.data.permissions),
+      grantedPlan: paidOrNull(parsed.data.plan),
       expiresInDays: parsed.data.expiresInDays,
       createdByUserId: getUserId() ?? null,
     });
@@ -252,6 +279,7 @@ workspacesRouter.delete(
     }
 
     await authSessionsRepo.revokeAuthSessionsForUser(userId);
+    deleteUserAgentKeys(userId);
     await usersRepo.deleteUserAndPrivateWorkspace(userId);
     clearUserPermissionCache();
     clearServerCredentialCache();
@@ -292,6 +320,7 @@ workspacesRouter.post(
         : {}),
     });
     await authSessionsRepo.revokeAuthSessionsForUser(userId);
+    deleteUserAgentKeys(userId);
     ok(res, { userId });
   }),
 );
@@ -340,6 +369,7 @@ workspacesRouter.post(
       password: parsed.data.password,
       mustChangePassword: false,
     });
+    deleteUserAgentKeys(userId);
     ok(res, { userId });
   }),
 );

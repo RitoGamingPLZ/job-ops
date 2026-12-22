@@ -59,7 +59,7 @@ describe("account entitlements", () => {
       plan: "free",
       platformAiIncluded: true,
       userEditableLlmSettings: false,
-      hostedLimits: { job_search: 100 },
+      creditMills: 500,
     });
 
     await saveSubscriptionState({
@@ -77,13 +77,13 @@ describe("account entitlements", () => {
       plan: "pro",
       platformAiIncluded: true,
       userEditableLlmSettings: false,
-      hostedLimits: { job_search: 500 },
+      creditMills: 20_000,
       subscription: { cancelAtPeriodEnd: true },
     });
     await expect(withUser("bob", getCurrentAccountEntitlements)).resolves.toMatchObject({
       plan: "free",
       platformAiIncluded: true,
-      hostedLimits: { job_search: 100 },
+      creditMills: 500,
     });
 
     await saveSubscriptionState({
@@ -99,7 +99,7 @@ describe("account entitlements", () => {
     await expect(withUser("alice", getCurrentAccountEntitlements)).resolves.toMatchObject({
       plan: "free",
       platformAiIncluded: true,
-      hostedLimits: { job_search: 100 },
+      creditMills: 500,
     });
   });
 

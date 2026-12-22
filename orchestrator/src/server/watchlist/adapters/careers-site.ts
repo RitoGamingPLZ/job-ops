@@ -18,6 +18,11 @@ import {
   recordSiteRecipeRun,
   saveSiteRecipe,
 } from "@server/repositories/site-recipes";
+import {
+  requireHostedUsageAllowance,
+  withHostedUsageReservation,
+} from "@server/services/hosted-usage";
+import { isQuotaExceeded } from "@server/services/quota-error";
 import { parseGreenhouseUrl } from "@career-boards/greenhouse";
 import greenhouseCatalog from "@server/config/career-boards-greenhouse.json";
 import { resolveLlmRuntimeSettings } from "@server/services/modelSelection";
@@ -172,6 +177,23 @@ async function crawl(
   return result.jobs;
 }
 async function learn(host: string, url: string, signal: AbortSignal): Promise<Recipe> {
+  const outcome = await withHostedUsageReservation<{ recipe: Recipe } | { error: unknown }>(
+    { action: "job_search" },
+    async () => {
+      try {
+        return { result: { recipe: await learnUncharged(host, url, signal) } };
+      } catch (error) {
+        // Nothing was read: refunded. Any other failure already used the browser and the model.
+        if (error instanceof SiteBlockedError || error instanceof RemoteCareersSiteUnavailableError)
+          throw error;
+        return { result: { error } };
+      }
+    },
+  );
+  if ("error" in outcome) throw outcome.error;
+  return outcome.recipe;
+}
+async function learnUncharged(host: string, url: string, signal: AbortSignal): Promise<Recipe> {
   const remote = remoteRunner();
   if (!remote) return learnRecipe(url, { signal });
   // The container is stateless: it learns with this tenant's own LLM connection and returns the recipe.
@@ -219,7 +241,9 @@ export async function executeCareersScan(input: CareersScanRequest): Promise<Wat
           await markSiteBlocked(url.hostname, error.reason);
           return { outcome: "blocked" };
         }
-        if (error instanceof RemoteCareersSiteUnavailableError) return { outcome: "unavailable" };
+        // One account without credit says nothing about the site, which others may learn.
+        if (error instanceof RemoteCareersSiteUnavailableError || isQuotaExceeded(error))
+          return { outcome: "unavailable" };
         logger.warn("Queued careers scan failed", { host: url.hostname });
         return { outcome: "failed" };
       }
@@ -276,6 +300,8 @@ async function ensureLearning(
   const plainUrl = new URL(url);
   plainUrl.search = "";
   plainUrl.hash = "";
+  // Say so now: learning runs in the background, where running out of credit would go unseen.
+  await requireHostedUsageAllowance({ action: "job_search" });
   const queue = careersQueue();
   if (queue?.enqueueScan) {
     const { tenantId, userId, requestId, pipelineRunId } = getRequestContext() ?? {};
@@ -308,6 +334,9 @@ async function ensureLearning(
         if (error instanceof SiteBlockedError) {
           await markSiteBlocked(host, error.reason);
           recordScan(host, "blocked", error.reason);
+        } else if (isQuotaExceeded(error)) {
+          // This account ran out of credit, which must not put the site on cooldown for others.
+          recordScan(host, "unavailable");
         } else if (error instanceof RemoteCareersSiteUnavailableError) {
           // A browser that is still starting says nothing about this site: no cooldown, and a
           // later scan is allowed straight away.

@@ -63,6 +63,19 @@ describe("scoreJobsStep auto-skip behavior", () => {
     });
   });
 
+  it("leaves the rest unscored, without failing the run, when the credit is used up", async () => {
+    const scorer = await import("@server/services/scorer");
+    const jobsRepo = await import("@server/repositories/jobs");
+    vi.mocked(scorer.scoreJobSuitability).mockRejectedValue(
+      new Error("Monthly usage quota exceeded"),
+    );
+
+    const { scoredJobs } = await scoreJobsStep({ profile: {} });
+
+    expect(scoredJobs).toEqual([]);
+    expect(jobsRepo.updateJob).not.toHaveBeenCalled();
+  });
+
   it("auto-skips jobs when score is below threshold", async () => {
     const settingsRepo = await import("@server/repositories/settings");
     const jobsRepo = await import("@server/repositories/jobs");

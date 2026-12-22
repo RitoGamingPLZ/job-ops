@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InvitationsPanel } from "./InvitationsPanel";
 
 vi.mock("@client/api", () => ({
+  getAppStatus: vi.fn(async () => ({ capabilities: { billing: false } })),
   listUserInvitations: vi.fn(),
   createUserInvitation: vi.fn(),
   deleteUserInvitation: vi.fn(),
