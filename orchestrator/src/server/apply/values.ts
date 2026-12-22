@@ -1,6 +1,6 @@
 import type { ResumeProfile } from "@shared/types";
 import { z } from "zod";
-import { isNo, isYes, matchOption, type SnapshotField } from "./form-model";
+import { isNo, isYes, matchOption, normalizeLabel, type SnapshotField } from "./form-model";
 import { type FieldSource, PROFILE_PATHS, type ProfilePath } from "./types";
 
 /**
@@ -33,7 +33,7 @@ export type ApplyValues = z.infer<typeof applyValuesSchema>;
 type ApplyDocument = z.infer<typeof documentSchema>;
 
 export type Resolution =
-  | { kind: "value"; value: string; askEvery: boolean }
+  | { kind: "value"; value: string; askEvery: boolean; placeHints?: string[] }
   | { kind: "checkbox"; checked: boolean }
   | { kind: "document"; file: ApplyDocument }
   | { kind: "generate"; prompt: Extract<FieldSource, { kind: "generated" }>["prompt"] }
@@ -108,12 +108,39 @@ function chooseCountry(field: SnapshotField, code: string): Resolution {
   return first ?? { kind: "missing", reason: "no_value" };
 }
 
+/** What tells the candidate's city apart from others of the same name. */
+function placeHints(values: ApplyValues): string[] {
+  const region = values.profile["basics.location.region"];
+  const code = values.profile["basics.location.countryCode"]?.toUpperCase();
+  let country: string | undefined;
+  try {
+    country = code ? new Intl.DisplayNames(["en"], { type: "region" }).of(code) : undefined;
+  } catch {
+    country = undefined;
+  }
+  const nations = code === "GB" ? ["England", "Scotland", "Wales", "Northern Ireland"] : [];
+  return [region, code, country, ...(code ? (COUNTRY_ALIASES[code] ?? []) : []), ...nations].filter(
+    (hint): hint is string => Boolean(hint),
+  );
+}
+
 /** Turn a rule's source into something the page can apply to this field. */
 export function resolveSource(
   source: FieldSource,
   field: SnapshotField,
   values: ApplyValues,
 ): Resolution {
+  const resolution = resolveValue(source, field, values);
+  const city = values.profile["basics.location.city"];
+  return resolution.kind === "value" &&
+    field.control === "combobox" &&
+    city &&
+    normalizeLabel(resolution.value) === normalizeLabel(city)
+    ? { ...resolution, placeHints: placeHints(values) }
+    : resolution;
+}
+
+function resolveValue(source: FieldSource, field: SnapshotField, values: ApplyValues): Resolution {
   switch (source.kind) {
     case "profile": {
       const value = values.profile[source.path];

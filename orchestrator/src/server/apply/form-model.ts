@@ -90,6 +90,22 @@ export function isNo(value: string): boolean {
   return NO.has(value.trim().toLowerCase());
 }
 
+/**
+ * Pick from a place search, which answers "London" with "London, England, ...". Several places of
+ * that name are told apart by the profile's region and country; if none fit, leave it to a person.
+ */
+export function matchPlace(city: string, options: string[], hints: string[]): number {
+  const wanted = normalizeLabel(city);
+  const places = options
+    .map((option, index) => ({ index, parts: option.split(",").map(normalizeLabel) }))
+    .filter((place) => place.parts[0] === wanted);
+  if (places.length < 2 || !hints.length) return places[0]?.index ?? -1;
+  const known = new Set(hints.map(normalizeLabel));
+  const score = (parts: string[]) => parts.slice(1).filter((part) => known.has(part)).length;
+  const best = Math.max(...places.map((place) => score(place.parts)));
+  return best ? (places.find((place) => score(place.parts) === best)?.index ?? -1) : -1;
+}
+
 /** Pick the option a stored answer means: exact, yes/no, then a unique substring. */
 export function matchOption(answer: string, options: string[]): string | null {
   const wanted = normalizeLabel(answer);

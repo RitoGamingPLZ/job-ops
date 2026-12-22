@@ -429,7 +429,7 @@ export async function executeApply(input: ExecuteInput): Promise<ExecuteResult> 
           if (resolution.kind === "value") {
             askEvery = resolution.askEvery;
             if (askEvery) reviewReasons.add("ask_every_time");
-            await page.fill(field, resolution.value);
+            await page.fill(field, resolution.value, resolution.placeHints);
             typed.push({ field, value: resolution.value });
             trace.push({
               stepIndex,

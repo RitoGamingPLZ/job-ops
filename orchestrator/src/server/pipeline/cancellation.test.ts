@@ -85,6 +85,14 @@ describe("pipeline cancellation", () => {
     );
     expect(pipeline.getPipelineStatus().isRunning).toBe(false);
   });
+  it("frees the workspace when the run cannot be created", async () => {
+    const pipeline = await import("./orchestrator");
+    const pipelineRepo = await import("../repositories/pipeline");
+    vi.mocked(pipelineRepo.createPipelineRun).mockRejectedValueOnce(new Error("database is busy"));
+
+    await expect(pipeline.runPipeline({ sources: [] })).rejects.toThrow("database is busy");
+    expect(pipeline.getPipelineStatus().isRunning).toBe(false);
+  });
   it("scores and selects without generating resumes, PDFs, or targeting jobs", async () => {
     const pipeline = await import("./orchestrator");
     const pipelineRepo = await import("../repositories/pipeline");
