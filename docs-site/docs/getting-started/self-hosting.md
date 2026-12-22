@@ -142,7 +142,7 @@ Your server's environment (`LLM_API_KEY`, `MODEL`, `LLM_BASE_URL`, Adzuna, Gmail
 - **Settings visibility**: **Environment & Workspaces** (`environment`) and **Danger Zone** are hidden from non-admin users in Settings and blocked on the API. **Resumes & library** also hides the **Resume & PDF** settings section and `/pdfs/` downloads when disabled.
 - **Sources**: Sources that need operator credentials (Adzuna and similar) are skipped for non-admin users unless **Use server job-source keys** is enabled for them.
 - **Integrations**: Backups, the challenge viewer, and Codex sign-in are admin-only. Webhooks and the Tracking Inbox (Gmail) are off for invited users until an admin switches them on for that user.
-- **Limits**: Sign-in, searches, URL fetches, and AI actions are rate limited, and at most `MAX_CONCURRENT_PIPELINES` searches (default 3) run across all users at once.
+- **Limits**: Sign-in, searches, URL fetches, and AI actions are rate limited, and at most `MAX_CONCURRENT_PIPELINES` searches (default 3) run across all users at once; further searches wait in a queue.
 - **Fetching links**: Job-page fetches and non-admin webhooks only reach public http(s) hosts; redirects are re-checked and responses are size-capped.
 - **Static hardening**: Stored PDFs under `/pdfs/` require sign-in, the **Resumes & library** permission, and only the owning workspace folder is readable. Extractor health endpoints require sign-in. `/ojcp/mcp` and `/.well-known/ojcp.json` are off unless `OJCP_ENABLED=1`. CORS allows only the same origin, `APP_PUBLIC_URL`, `JOBOPS_PUBLIC_BASE_URL`, and `CORS_ALLOWED_ORIGINS`.
 - Accounts created by an admin must change their password at first sign-in unless the admin opts out.

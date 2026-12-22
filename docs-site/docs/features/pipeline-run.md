@@ -42,13 +42,19 @@ The search description and configuration form use the same page width.
 
 If AI setup is unavailable, the review clearly says that the existing criteria were kept. Edit them yourself or return to the description and try again.
 
+### When the server is busy
+
+If the most searches that may run at once are already running, yours is accepted and shows **Search queued**. It starts automatically, in the order searches arrived; each user can have one search running or waiting. You can cancel it while it waits. A queued search survives a server restart and is dropped, with its usage refunded, if it has waited more than 12 hours.
+
+For Indeed and LinkedIn, a term that someone else searched with the same location and filters in the last 24 hours (or is searching right now) reuses those public listings instead of asking the job board again. Only the listings are reused: your scoring, resume and job list stay private.
+
 ### Daily searches
 
 **Daily search** (`/daily-search`) opens directly on **Configure your search** so you can review and update saved search criteria right away; click **Describe search** if you prefer natural-language AI setup.
 
 **Self-hosted with several users.** The system admin owns the schedule: **Settings > Backup > Run every user's job search daily**, plus the hour (default 07:00 in the server's local time zone; off by default). Users cannot change it. Each user decides what runs: on **Daily search** (or **Find jobs**), set the sources, search terms, location and run limits, then choose **Save daily search**. **Run search** also saves what it ran, so a user's last manual search is their daily search until they save a different one.
 
-At the admin's hour every user with a saved search is started, each with their own sources and filters. Searches share a small pool of scrapers (`MAX_CONCURRENT_PIPELINES`, default 3), and the daily run uses at most one fewer so a person can still start a search by hand. Users wait their turn instead of being dropped, in an order that rotates each day. The queue gives up on anyone still waiting after 20 hours. A user who never saved a search is skipped.
+At the admin's hour every user with a saved search is started, each with their own sources and filters. At most `MAX_CONCURRENT_PIPELINES` searches (default 3) run at once, and the daily run uses at most one fewer so a person can still start a search by hand. Users wait their turn instead of being dropped, in an order that rotates each day. The queue gives up on anyone still waiting after 20 hours. A user who never saved a search is skipped.
 
 **Hosted.** Each user has their own schedule: start a search manually, open **Settings > Schedule**, enable **Run job search daily** and pick an hour.
 

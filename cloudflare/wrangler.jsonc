@@ -101,6 +101,10 @@
     "SCRAPER_POOL_SIZE": "2",
     "APPLY_POOL_SIZE": "2",
     "JOBOPS_DISABLE_ANALYTICS": "1",
-    "MAX_CONCURRENT_PIPELINES": "2",
+    // Searches running at once; more wait in a queue. Bounded by the AppStore object's 128 MB,
+    // which holds every running search's discovered jobs.
+    "MAX_CONCURRENT_PIPELINES": "6",
+    // Most JobSpy containers, and so most Indeed/LinkedIn scrapes at once across all users.
+    "JOBSPY_POOL_SIZE": "4",
   },
 }
