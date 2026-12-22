@@ -107,7 +107,7 @@ describe("extractor deployment config", () => {
     expect(fetchScript).toContain(
       'import { downloadMmdb } from "@camoufox/camoufox/dist/geolocation.js";',
     );
-    expect(fetchScript).toContain("await downloadMmdb();");
+    expect(fetchScript).toContain('await retry("GeoIP download", downloadMmdb);');
   });
 
   it("syncs the JobSpy extractor in compose development mode", async () => {
