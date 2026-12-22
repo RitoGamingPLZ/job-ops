@@ -9,7 +9,7 @@ import {
   type UserPermissions,
   resolveUserPermissions,
 } from "@shared/types";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 
 const { tenantMemberships, tenants, users } = schema;
@@ -49,6 +49,9 @@ export function normalizeUsername(username: string): string {
 export function isUsernameConflictError(error: unknown): boolean {
   return error instanceof Error && /UNIQUE constraint failed: users\.username/i.test(error.message);
 }
+
+/** The address a sign-up came from has made as many accounts as it may in the window. */
+export class SignupLimitError extends Error {}
 
 function slugify(value: string): string {
   return (
@@ -202,6 +205,7 @@ function insertUserWithMembership(
     mustChangePassword?: boolean;
     permissions?: string | null;
     grantedPlan?: PaidPlan | null;
+    signupIpHash?: string | null;
     now: string;
   },
 ): void {
@@ -219,6 +223,7 @@ function insertUserWithMembership(
         : {}),
       ...(input.permissions !== undefined ? { permissions: input.permissions } : {}),
       ...(input.grantedPlan ? { grantedPlan: input.grantedPlan } : {}),
+      ...(input.signupIpHash ? { signupIpHash: input.signupIpHash } : {}),
       createdAt: input.now,
       updatedAt: input.now,
     })
@@ -325,11 +330,14 @@ export async function createHostedTenantUser(input: {
   password: string;
   tenantId: string;
   displayName?: string | null;
+  /** At most `max` accounts from one address since `since`; throws SignupLimitError past it. */
+  signupLimit?: { ipHash: string; since: string; max: number };
 }): Promise<PublicUser | null> {
   const now = new Date().toISOString();
   const username = normalizeUsername(input.username);
   const userId = randomUUID();
   const { passwordHash, passwordSalt } = await hashPassword(input.password);
+  const limit = input.signupLimit;
 
   const created = db.transaction((tx) => {
     const tenant = tx
@@ -339,6 +347,16 @@ export async function createHostedTenantUser(input: {
       .get();
     if (!tenant) return false;
 
+    // Counted in the same transaction as the insert, so parallel sign-ups cannot all pass.
+    if (limit) {
+      const recent = tx
+        .select({ count: sql<number>`count(*)` })
+        .from(users)
+        .where(and(eq(users.signupIpHash, limit.ipHash), gte(users.createdAt, limit.since)))
+        .get();
+      if ((recent?.count ?? 0) >= limit.max) throw new SignupLimitError();
+    }
+
     insertUserWithMembership(tx, {
       userId,
       tenantId: input.tenantId,
@@ -347,6 +365,7 @@ export async function createHostedTenantUser(input: {
       displayName: input.displayName?.trim() || null,
       passwordHash,
       passwordSalt,
+      signupIpHash: limit?.ipHash ?? null,
       now,
     });
 

@@ -66,7 +66,7 @@ With billing on, every account has a monthly usage credit and each use takes a p
 | PDF export                                                                | $0.005 |
 | Application                                                               | $0.20  |
 
-An application is one charge for up to 6 fills of its form as you answer its questions, and is not charged when no browser was available. Paid plans include the server's AI model. System admins are never limited. Sign-up in hosted mode is limited to 3 new accounts per IP address a day. Agent requests are not limited by address, because everyone on one AI platform shares its addresses.
+An application is one charge for up to 6 fills of its form as you answer its questions, and is not charged when no browser was available. Paid plans include the server's AI model. System admins are never limited. Sign-up in hosted mode is limited to 3 new accounts per IP address (or IPv6 /64) in 30 days. Agent requests are not limited by address, because everyone on one AI platform shares its addresses.
 
 An administrator changes a plan's monthly credit and Stripe price on the **Plans** page, without a
 deploy. The price shown is read from Stripe, and current subscribers keep the price they signed up at.

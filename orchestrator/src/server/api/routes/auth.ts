@@ -4,11 +4,14 @@ import {
   forbidden,
   notFound,
   serviceUnavailable,
+  tooManyRequests,
   unauthorized,
 } from "@infra/errors";
 import { asyncRoute, fail, ok } from "@infra/http";
+import { clientIp } from "@infra/rate-limit";
 import { blacklistToken, signToken, verifyToken } from "@server/auth/jwt";
 import { verifyPassword } from "@server/auth/password";
+import { hashSignupAddress } from "@server/auth/signup-address";
 import { getJobOpsAppConfig } from "@server/config/app-mode";
 import { isDemoMode } from "@server/config/demo";
 import { getOrCreateAnalyticsInstallState } from "@server/repositories/product-analytics";
@@ -17,6 +20,11 @@ import * as usersRepo from "@server/repositories/users";
 import type { Request, Response } from "express";
 import { Router } from "express";
 import { z } from "zod";
+
+/** Free accounts carry a free allowance, so one address may only make a few of them a month. */
+const SIGNUPS_PER_ADDRESS = 3;
+const SIGNUP_WINDOW_DAYS = 30;
+const DAY_MS = 24 * 60 * 60_000;
 
 const loginSchema = z.object({
   username: z.string().min(1),
@@ -90,8 +98,22 @@ authRouter.post(
         password: parsed.data.password,
         displayName: parsed.data.displayName ?? parsed.data.username,
         tenantId: appConfig.hostedTenantId,
+        signupLimit: {
+          ipHash: await hashSignupAddress(clientIp(req)),
+          since: new Date(Date.now() - SIGNUP_WINDOW_DAYS * DAY_MS).toISOString(),
+          max: SIGNUPS_PER_ADDRESS,
+        },
       });
     } catch (error) {
+      if (error instanceof usersRepo.SignupLimitError) {
+        fail(
+          res,
+          tooManyRequests(
+            `This address has made ${SIGNUPS_PER_ADDRESS} accounts in the last ${SIGNUP_WINDOW_DAYS} days. Sign in to one of them instead.`,
+          ),
+        );
+        return;
+      }
       if (usersRepo.isUsernameConflictError(error)) {
         fail(res, conflict("Username already exists"));
         return;
