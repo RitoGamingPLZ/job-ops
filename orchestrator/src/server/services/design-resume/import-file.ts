@@ -46,7 +46,16 @@ import { ensureImportedProjectIds, replaceCurrentDesignResumeDocument } from "./
 type SupportedImportMediaType =
   | "application/pdf"
   | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-  | "application/json";
+  | "application/json"
+  | "text/plain";
+
+/** How a file reached the model as text, named in the prompt and in errors. */
+type ImportTextSource = "DOCX" | "PDF" | "TEXT";
+
+function importTextSource(mediaType: SupportedImportMediaType): ImportTextSource {
+  if (mediaType === "application/pdf") return "PDF";
+  return mediaType === "text/plain" ? "TEXT" : "DOCX";
+}
 
 type SupportedRuntimeProvider =
   | "openai"
@@ -296,6 +305,8 @@ const SUPPORTED_EXTENSION_TO_MEDIA_TYPE: Record<string, SupportedImportMediaType
   pdf: "application/pdf",
   docx: DOCX_MIME,
   json: "application/json",
+  txt: "text/plain",
+  md: "text/plain",
 };
 
 const SYSTEM_PROMPT = `
@@ -359,6 +370,9 @@ function normalizeImportMediaType(input: {
   if (normalizedMediaType === "application/json" || normalizedMediaType === "text/json") {
     return "application/json";
   }
+  if (normalizedMediaType === "text/plain" || normalizedMediaType === "text/markdown") {
+    return "text/plain";
+  }
 
   if (
     (!normalizedMediaType || normalizedMediaType === "application/octet-stream") &&
@@ -367,7 +381,7 @@ function normalizeImportMediaType(input: {
     return fromExtension;
   }
 
-  throw badRequest("Only PDF, DOCX, and Reactive Resume JSON files are supported.");
+  throw badRequest("Only PDF, DOCX, plain text, and Reactive Resume JSON files are supported.");
 }
 
 function decodeBase64Payload(dataBase64: string): {
@@ -720,17 +734,19 @@ async function extractResumePdfText(decoded: Buffer): Promise<string> {
   }
 }
 
+function sourceLine(source: ImportTextSource): string {
+  return source === "TEXT"
+    ? "The resume was supplied as plain text."
+    : `The resume file was uploaded as ${source} and converted locally to plain text before extraction.`;
+}
+
 function buildTextExtractPrompt(
   documentText: string,
   fileName: string,
-  source: "DOCX" | "PDF",
+  source: ImportTextSource,
 ): string {
-  const sourceLine =
-    source === "DOCX"
-      ? "The resume file was uploaded as DOCX and converted locally to plain text before extraction."
-      : "The resume file was uploaded as PDF and converted locally to plain text before extraction.";
   return `
-${sourceLine}
+${sourceLine(source)}
 File name: ${fileName}
 
 Extracted resume text:
@@ -743,14 +759,10 @@ ${buildUserPrompt()}
 function buildCodexTextExtractPrompt(
   documentText: string,
   fileName: string,
-  source: "DOCX" | "PDF",
+  source: ImportTextSource,
 ): string {
-  const sourceLine =
-    source === "DOCX"
-      ? "The resume file was uploaded as DOCX and converted locally to plain text before extraction."
-      : "The resume file was uploaded as PDF and converted locally to plain text before extraction.";
   return `
-${sourceLine}
+${sourceLine(source)}
 File name: ${fileName}
 
 Extracted resume text:
@@ -770,11 +782,7 @@ function buildDocumentTextPrompt(
   fileName: string,
   mediaType: SupportedImportMediaType,
 ): string {
-  return buildTextExtractPrompt(
-    documentText,
-    fileName,
-    mediaType === "application/pdf" ? "PDF" : "DOCX",
-  );
+  return buildTextExtractPrompt(documentText, fileName, importTextSource(mediaType));
 }
 
 function extractProbablyJsonObject(content: string): string {
@@ -1127,6 +1135,11 @@ async function extractInitialDocumentText(input: {
 }): Promise<string | null> {
   if (input.mediaType === DOCX_MIME) {
     return extractResumeDocxText(input.decoded);
+  }
+  if (input.mediaType === "text/plain") {
+    const text = input.decoded.toString("utf8").trim();
+    if (!text) throw badRequest("Resume text must not be empty.");
+    return text;
   }
   if (
     input.mediaType === "application/pdf" &&
@@ -1580,7 +1593,7 @@ async function extractWithTextCli(args: {
   documentText: string;
   requestId: string | undefined;
 }): Promise<string> {
-  const source: "DOCX" | "PDF" = args.mediaType === "application/pdf" ? "PDF" : "DOCX";
+  const source = importTextSource(args.mediaType);
   const userContent = buildTextExtractPrompt(args.documentText, args.fileName, source);
   const client = args.provider === "gemini_cli" ? new GeminiCliClient() : new ClaudeCliClient();
   try {
@@ -1623,7 +1636,7 @@ async function extractWithCodex(args: {
   documentText: string;
   requestId: string | undefined;
 }): Promise<string> {
-  const source: "DOCX" | "PDF" = args.mediaType === "application/pdf" ? "PDF" : "DOCX";
+  const source = importTextSource(args.mediaType);
   const startedAt = Date.now();
   const userContent = buildCodexTextExtractPrompt(args.documentText, args.fileName, source);
   const client = new CodexClient();
@@ -2039,7 +2052,7 @@ export async function importDesignResumeFromFile(
     if (error instanceof AppError) {
       if (isFileCapabilityError(error.message)) {
         throw serviceUnavailable(
-          `The configured ${provider} model could not accept this attached ${mediaType === "application/pdf" ? "PDF" : "DOCX"} file directly. Choose a model with native file support and try again.`,
+          `The configured ${provider} model could not accept this attached ${importTextSource(mediaType)} file directly. Choose a model with native file support and try again.`,
         );
       }
       if (error.status >= 500) {
@@ -2051,7 +2064,7 @@ export async function importDesignResumeFromFile(
     const message = getErrorMessage(error, "Resume import failed.");
     if (isFileCapabilityError(message)) {
       throw serviceUnavailable(
-        `The configured ${provider} model could not accept this attached ${mediaType === "application/pdf" ? "PDF" : "DOCX"} file directly. Choose a model with native file support and try again.`,
+        `The configured ${provider} model could not accept this attached ${importTextSource(mediaType)} file directly. Choose a model with native file support and try again.`,
       );
     }
 

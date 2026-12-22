@@ -959,7 +959,8 @@ describe("Pipeline API routes", () => {
         userId: "test-user",
         username: "test-user",
       },
-      () => usage.consumeHostedUsage({ action: "pipeline_run", units: 10 }),
+      // Spend the whole free credit on something else, so the search is refused for credit.
+      () => usage.consumeHostedUsage({ action: "job_search", units: 100 }),
     );
 
     const res = await fetch(`${baseUrl}/api/pipeline/run`, {
@@ -978,7 +979,7 @@ describe("Pipeline API routes", () => {
     expect(body.error.details).toMatchObject({
       action: "pipeline_run",
       priceUsd: 0.05,
-      creditUsd: 0.5,
+      creditUsd: 1,
       remainingUsd: 0,
       requested: 1,
     });

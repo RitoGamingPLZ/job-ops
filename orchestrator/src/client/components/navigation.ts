@@ -1,3 +1,4 @@
+import { featureFlags } from "@shared/feature-flags";
 import type { UserPermissionKey, UserPermissions } from "@shared/types";
 import {
   CreditCard,
@@ -21,6 +22,8 @@ export type NavLink = {
   activePaths?: string[];
   requiredAnyPermissions?: readonly UserPermissionKey[];
   localOnly?: boolean;
+  /** Hidden from everyone while this feature flag is off. */
+  featureFlag?: keyof typeof featureFlags;
 };
 
 export const NAV_LINKS: NavLink[] = [
@@ -70,6 +73,7 @@ export const NAV_LINKS: NavLink[] = [
     icon: Inbox,
     requiredAnyPermissions: ["emailTracking"],
     localOnly: true,
+    featureFlag: "emailSorting",
   },
   {
     to: "/watchlist",
@@ -118,10 +122,11 @@ export function canAccessFeature(
 }
 
 export function canAccessNavLink(
-  link: Pick<NavLink, "requiredAnyPermissions" | "localOnly">,
+  link: Pick<NavLink, "requiredAnyPermissions" | "localOnly" | "featureFlag">,
   appMode: string,
   permissions: UserPermissions,
 ): boolean {
+  if (link.featureFlag && !featureFlags[link.featureFlag]) return false;
   return canAccessFeature(appMode, permissions, link.requiredAnyPermissions, link.localOnly);
 }
 

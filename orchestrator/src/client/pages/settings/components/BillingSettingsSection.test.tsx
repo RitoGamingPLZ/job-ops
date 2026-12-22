@@ -69,7 +69,7 @@ describe("BillingSettingsSection", () => {
     const { onUpgrade } = view(free);
     expect(screen.getByRole("heading", { name: "Free" })).toBeVisible();
     expect(screen.getByText("$0.45 of $0.50 used")).toBeVisible();
-    expect(screen.getByText("$0.050")).toBeVisible();
+    expect(screen.getByText("$0.025")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Starter · $10 / month" }));
     fireEvent.click(screen.getByRole("button", { name: "Pro · $20 / month" }));
     expect(onUpgrade.mock.calls).toEqual([["starter"], ["pro"]]);

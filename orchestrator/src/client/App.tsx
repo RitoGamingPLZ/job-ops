@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { ForcedPasswordResetGate } from "./components/ForcedPasswordResetGate";
 import { AppModeContext, AppSidebar } from "./components/layout";
+import { featureFlags } from "@shared/feature-flags";
 import type { UserPermissionKey } from "@shared/types";
 import {
   ADMIN_ALLOWED_PATHS,
@@ -205,7 +206,16 @@ export const App: React.FC = () => {
                             </PermissionRoute>
                           }
                         />
-                        <Route path="/oauth/gmail/callback" element={<GmailOauthCallbackPage />} />
+                        <Route
+                          path="/oauth/gmail/callback"
+                          element={
+                            featureFlags.emailSorting ? (
+                              <GmailOauthCallbackPage />
+                            ) : (
+                              <DefaultLandingRoute />
+                            )
+                          }
+                        />
                         <Route path="/oauth/authorize" element={<OauthAuthorizePage />} />
                         <Route
                           path="/job/:id"
@@ -294,9 +304,13 @@ export const App: React.FC = () => {
                         <Route
                           path="/tracking-inbox"
                           element={
-                            <PermissionRoute anyOf={["emailTracking"]} localOnly>
-                              <TrackingInboxPage />
-                            </PermissionRoute>
+                            featureFlags.emailSorting ? (
+                              <PermissionRoute anyOf={["emailTracking"]} localOnly>
+                                <TrackingInboxPage />
+                              </PermissionRoute>
+                            ) : (
+                              <DefaultLandingRoute />
+                            )
                           }
                         />
                         <Route

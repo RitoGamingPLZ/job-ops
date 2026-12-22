@@ -56,6 +56,7 @@ import { focusResumePart, JobMatchPanel } from "@/client/components/cowork/JobMa
 import { PdfCanvasPreview } from "@/client/components/cowork/PdfCanvasPreview";
 import { ResumeEditor } from "@/client/components/cowork/ResumeEditor";
 import { GhostwriterPanel } from "@/client/components/ghostwriter/GhostwriterPanel";
+import { featureFlags } from "@shared/feature-flags";
 import { fileToUploadPayload } from "@/client/lib/file-upload-payload";
 import {
   getResumeState,
@@ -160,6 +161,7 @@ function CoworkWorkspace({
   const [focus, setFocus] = useState<ResumeFocusRef[]>([]);
   const chat = useRef<HTMLElement>(null);
   const [tab, setTab] = useState("editor");
+  const chatShown = featureFlags.coworkChat && !base;
   const [status, setStatus] = useState("Loading…");
   const [undoStack, setUndoStack] = useState<ResumeV5Document[]>([]);
   const history = useRef<ResumeV5Document[]>([]);
@@ -1254,7 +1256,7 @@ function CoworkWorkspace({
         </Button>
       </header>
       <div className="flex gap-2 xl:hidden" role="tablist" aria-label="Resume workspace">
-        {(base ? ["editor", "library"] : ["chat", "editor", "library"]).map((name) => (
+        {(chatShown ? ["chat", "editor", "library"] : ["editor", "library"]).map((name) => (
           <Button
             key={name}
             id={`cowork-tab-${name}`}
@@ -1275,9 +1277,9 @@ function CoworkWorkspace({
         ))}
       </div>
       <div
-        className={`grid min-h-0 flex-1 gap-4 ${base ? "xl:grid-cols-[minmax(360px,5fr)_minmax(260px,3fr)]" : "xl:grid-cols-[minmax(260px,3fr)_minmax(360px,5fr)_minmax(260px,3fr)]"}`}
+        className={`grid min-h-0 flex-1 gap-4 ${chatShown ? "xl:grid-cols-[minmax(260px,3fr)_minmax(360px,5fr)_minmax(260px,3fr)]" : "xl:grid-cols-[minmax(360px,5fr)_minmax(260px,3fr)]"}`}
       >
-        {!base && job && (
+        {chatShown && job && (
           <section
             id="cowork-panel-chat"
             role="tabpanel"
@@ -1440,7 +1442,7 @@ function CoworkWorkspace({
               document={document}
               onChange={(next) => edit(next, true)}
               onAskAi={
-                base
+                !chatShown
                   ? undefined
                   : (ref) => {
                       addFocusRef(ref);
@@ -1495,10 +1497,14 @@ function CoworkWorkspace({
                   getDocument={getDocument}
                   targets={targets}
                   onInsert={insertDuty}
-                  onAskAi={(prompt) => {
-                    setChatPrompt(prompt);
-                    setTab("chat");
-                  }}
+                  onAskAi={
+                    chatShown
+                      ? (prompt) => {
+                          setChatPrompt(prompt);
+                          setTab("chat");
+                        }
+                      : undefined
+                  }
                   onFocusRef={(ref) => {
                     setTab("editor");
                     // After the editor tab is shown on narrow screens.

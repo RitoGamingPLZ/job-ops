@@ -251,6 +251,7 @@ describe("admin user access and invitations", () => {
   });
 
   it("switches the email tracking inbox on and off per user", async () => {
+    (await import("@shared/feature-flags")).featureFlags.emailSorting = true;
     const { token, user } = await inviteAndJoin("guest");
     const inbox = () => fetch(`${baseUrl}/api/post-application/inbox`, { headers: headers(token) });
 
@@ -259,6 +260,20 @@ describe("admin user access and invitations", () => {
     expect((await inbox()).status).not.toBe(403);
     expect((await patchPermissions(user.id, { emailTracking: false })).status).toBe(200);
     expect((await inbox()).status).toBe(403);
+  });
+
+  it("keeps email sorting off for everyone while it is switched off", async () => {
+    const { token, user } = await inviteAndJoin("guest");
+    expect((await patchPermissions(user.id, { emailTracking: true })).status).toBe(200);
+
+    for (const [method, path] of [
+      ["GET", "/api/post-application/inbox"],
+      ["POST", "/api/post-application/providers/gmail/actions/sync"],
+    ] as const) {
+      const res = await fetch(`${baseUrl}${path}`, { method, headers: headers(token) });
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expect((await res.json()).error.message).toBe("Email sorting is turned off.");
+    }
   });
 
   it("lets an admin block discovery runs and URL imports for one user", async () => {

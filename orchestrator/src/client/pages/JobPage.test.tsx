@@ -1,10 +1,11 @@
 import { createAppSettings, createJob } from "@shared/testing/factories.js";
+import { featureFlags } from "@shared/feature-flags";
 import type { Job, JobNote } from "@shared/types.js";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { toast } from "sonner";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { celebrateOffer } from "@/client/lib/celebrate";
 import { editorHtmlToMarkdown } from "@/client/lib/jobNoteContent";
 import * as privatePdf from "@/client/lib/private-pdf";
@@ -491,13 +492,27 @@ describe("JobPage timeline actions", () => {
 });
 
 describe("JobPage emails", () => {
+  afterEach(() => {
+    featureFlags.emailSorting = false;
+  });
+
   it("renders the email tab and marks the sidebar item active", async () => {
+    featureFlags.emailSorting = true;
     renderJobPage("/job/job-1/emails");
 
     expect(await screen.findByText("Captured emails")).toBeInTheDocument();
     expect(screen.queryByTestId("job-right-sidebar")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /^emails$/i })).toHaveClass("border-input");
     expect(api.getJobEmails).toHaveBeenCalledWith("job-1", { limit: 100 });
+  });
+
+  it("has no email tab while email sorting is off", async () => {
+    renderJobPage("/job/job-1/emails");
+
+    expect(await screen.findByRole("link", { name: /^overview$/i })).toHaveClass("border-input");
+    expect(screen.queryByRole("link", { name: /^emails$/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Captured emails")).not.toBeInTheDocument();
+    expect(api.getJobEmails).not.toHaveBeenCalled();
   });
 });
 

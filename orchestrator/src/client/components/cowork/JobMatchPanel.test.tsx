@@ -119,6 +119,12 @@ describe("JobMatchPanel", () => {
     );
     expect(mocks.screening).toHaveBeenLastCalledWith("job", current);
   });
+  it("offers no Ask AI button when there is no chat to ask", async () => {
+    mount({ onAskAi: undefined });
+    await screen.findByText(report.summary);
+    expect(screen.getByText("Kafka")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask AI" })).not.toBeInTheDocument();
+  });
   it("fetches on open, groups requirements and wires actions", async () => {
     const props = mount();
     expect(screen.getByTestId("job-match-loading")).toBeInTheDocument();

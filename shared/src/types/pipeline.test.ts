@@ -2,6 +2,17 @@ import { describe, expect, it } from "vitest";
 import { deriveExtractorLimits } from "./pipeline";
 
 describe("deriveExtractorLimits", () => {
+  it("keeps a small budget the server set, such as a free plan's search", () => {
+    const limits = deriveExtractorLimits({
+      budget: 40,
+      searchTerms: ["backend engineer"],
+      sources: ["linkedin", "indeed", "freehire"],
+    });
+
+    expect(limits.jobspyResultsWanted).toBe(13);
+    expect(limits.jobspyResultsWanted * 3).toBeLessThanOrEqual(40);
+  });
+
   it("keeps discovered cap under budget regardless of search-term count", () => {
     const limits = deriveExtractorLimits({
       budget: 750,
@@ -16,7 +27,7 @@ describe("deriveExtractorLimits", () => {
 
   it("assigns a dedicated Adzuna max-jobs limit", () => {
     const limits = deriveExtractorLimits({
-      budget: 120,
+      budget: 300,
       searchTerms: ["backend", "platform"],
       sources: ["adzuna"],
     });
@@ -27,7 +38,7 @@ describe("deriveExtractorLimits", () => {
 
   it("assigns a dedicated Jobindex max-jobs limit", () => {
     const limits = deriveExtractorLimits({
-      budget: 120,
+      budget: 300,
       searchTerms: ["backend", "platform"],
       sources: ["jobindex"],
     });

@@ -510,6 +510,52 @@ describe("importDesignResumeFromFile", () => {
     expect(contents[0]?.parts?.[0]?.text).toContain("Senior Engineer");
   });
 
+  it("reads plain-text resumes, as an agent passes them, without attaching a file", async () => {
+    modelSelection.resolveLlmRuntimeSettings.mockResolvedValueOnce({
+      provider: "gemini",
+      model: "google/gemini-3-flash-preview",
+      baseUrl: null,
+      apiKey: "gemini-test",
+    });
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '{"basics":{"name":"Taylor Quinn"}}' }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    await importDesignResumeFromFile({
+      fileName: "resume.txt",
+      mediaType: "text/plain",
+      dataBase64: Buffer.from("Taylor Quinn\nSenior Engineer at Acme").toString("base64"),
+    });
+
+    const body = String(vi.mocked(fetch).mock.calls[0]?.[1]?.body ?? "");
+    expect(body).not.toContain("inlineData");
+    const text = (JSON.parse(body) as { contents: Array<{ parts: Array<{ text?: string }> }> })
+      .contents[0]?.parts[0]?.text;
+    expect(text).toContain("The resume was supplied as plain text.");
+    expect(text).toContain("Senior Engineer at Acme");
+  });
+
+  it("refuses an empty plain-text resume", async () => {
+    modelSelection.resolveLlmRuntimeSettings.mockResolvedValueOnce({
+      provider: "gemini",
+      model: "google/gemini-3-flash-preview",
+      baseUrl: null,
+      apiKey: "gemini-test",
+    });
+    await expect(
+      importDesignResumeFromFile({
+        fileName: "resume.md",
+        dataBase64: Buffer.from("  \n ").toString("base64"),
+      }),
+    ).rejects.toThrow("Resume text must not be empty.");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("sends PDFs to Anthropic as native document blocks", async () => {
     modelSelection.resolveLlmRuntimeSettings.mockResolvedValueOnce({
       provider: "anthropic",

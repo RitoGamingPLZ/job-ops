@@ -16,7 +16,7 @@ import { publicOrigin } from "./public-origin";
 import { type ApiReply, MCP_TOOLS, type ToolContext } from "./tools";
 
 const INSTRUCTIONS =
-  "Job Ops finds jobs, writes resumes tailored to them and fills in applications for one person. Everything written about them must come from their own facts: never invent experience or answers, and ask when something is missing. Applications are never submitted without their approval in Job Ops. Searching and tailoring run in the background, so poll for the result.";
+  "Job Ops finds jobs, writes resumes tailored to them and fills in applications for one person. Everything written about them must come from their own facts: never invent experience or answers, and ask when something is missing. Applications are never submitted without their approval in Job Ops. Searching and tailoring run in the background, so poll for the result. Before the first search or resume, call list_career_library: if it is empty, the user is new, so ask them for their resume (pasted, or a file you read) and pass it to import_resume.";
 
 /** Pictures and files stored inside documents are no use to a model and fill its context. */
 function compact(value: unknown): string {

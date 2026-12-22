@@ -626,7 +626,7 @@ describe("discoverJobsStep", () => {
     }
   });
 
-  it("overrides persisted extractor limits with the normalized run budget", async () => {
+  it("overrides persisted extractor limits with the run budget", async () => {
     const settingsRepo = await import("@server/repositories/settings");
     const registryModule = await import("@server/extractors/registry");
     const jobspyManifest = {
@@ -653,7 +653,7 @@ describe("discoverJobsStep", () => {
       mergedConfig: {
         ...baseConfig,
         sources: ["indeed", "linkedin"],
-        runBudget: 50,
+        runBudget: 300,
       },
     });
 

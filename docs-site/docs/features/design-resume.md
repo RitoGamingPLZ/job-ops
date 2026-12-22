@@ -43,6 +43,8 @@ A one-time migration runs automatically on upgrade. Where a matching saved resum
 
 ### Co-work chat suggestions
 
+**Switched off for now.** Co-work chat and its **Ask AI** buttons are hidden in the resume editor. To bring them back, set `coworkChat` to `true` in `shared/src/feature-flags.ts`. Ghostwriter on the job page still works.
+
 Open **Use from candidate library** in Co-work chat and search for a role, project, or phrase. Select a result to add it under **Library evidence**. To direct the edit to a particular part of the resume, use **Ask AI** on that part. You can remove either selection before sending. If the selected evidence exceeds the chat budget or a source was removed, remove the affected selection or choose fewer sources and send again.
 
 For a rewrite, compare **Current resume wording** with **Proposed wording**. When Ghostwriter cites library evidence, the card shows the source and its parent role or project. Choose **Apply to this resume** to use the wording for this job. To add an existing library item with its link, choose **Include on this resume**.

@@ -1,3 +1,4 @@
+import { featureFlags } from "@shared/feature-flags";
 import { resolveResumeProjectSelection } from "@shared/resume-projects";
 import {
   BOARD_COLUMN_LABELS,
@@ -83,6 +84,7 @@ import { OverviewGhostwriterComposer } from "./job-page/OverviewGhostwriterCompo
 
 const normalizeMemoryView = (view: string | undefined): JobMemoryView => {
   if (view === "notes" || view === "note") return "note";
+  if (view === "emails" && !featureFlags.emailSorting) return "overview";
   if (view === "documents" || view === "timeline" || view === "emails" || view === "ghostwriter") {
     return view;
   }

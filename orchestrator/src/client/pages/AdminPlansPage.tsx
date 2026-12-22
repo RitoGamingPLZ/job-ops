@@ -1,7 +1,12 @@
 import * as api from "@client/api";
 import { PageHeader, PageMain } from "@client/components/layout";
 import { showErrorToast } from "@client/lib/error-toast";
-import { type BillingPlanSettings, PLAN_LABELS } from "@shared/types";
+import {
+  type BillingPlanSettings,
+  FREE_CREDIT_STARTER_DIVISOR,
+  FREE_USERS_PER_STARTER,
+  PLAN_LABELS,
+} from "@shared/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CreditCard } from "lucide-react";
 import type React from "react";
@@ -61,6 +66,12 @@ function PlanForm({ settings }: { settings: BillingPlanSettings }) {
               onChange={(event) => setCredit(event.currentTarget.value)}
               aria-label={`${name} monthly credit`}
             />
+            {paid ? null : (
+              <span className="font-normal text-muted-foreground">
+                At most the Starter price ÷ {FREE_CREDIT_STARTER_DIVISOR}, so one Starter
+                subscription pays for {FREE_USERS_PER_STARTER} free users.
+              </span>
+            )}
           </label>
           {paid ? (
             <label className="flex flex-col gap-1.5 text-sm font-medium">
