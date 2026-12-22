@@ -55,7 +55,15 @@ Open the job resume at `/resumes/<jobId>` and switch the toggle to **Preview**. 
 
 ### What JobOps changes with AI
 
-Library-based resume generation writes a headline and summary and selects existing experience duties, skill keywords, projects, certifications, and awards. It preserves base-resume roles, including roles nested under an employer, and copies selected duty text from the candidate library.
+Library-based resume generation writes a headline and summary and selects existing experience duties, skill keywords, projects, certifications, and awards. It preserves base-resume roles, including roles nested under an employer, and copies selected duty text from the candidate library or rewrites it for the job.
+
+To keep rewrites honest and relevant:
+
+- The model lists the job's requirements first, then picks the facts that support them.
+- A rewritten duty that states a number its source does not is replaced by the source text. In the summary, the sentence with an unsupported number is removed. A headline or role introduction with one falls back to yours.
+- Skills from your library that the job names are listed first, even if the model left them out. A **max keywords per skill** setting still applies.
+
+These checks cover numbers and listed skills, not every claim in a sentence, so read the resume before you send it.
 
 Contact library items are excluded from the tailoring prompt. See [Candidate library data sent to the LLM](/docs/next/features/design-resume#candidate-library-data-sent-to-the-llm) for the full field list and limits.
 

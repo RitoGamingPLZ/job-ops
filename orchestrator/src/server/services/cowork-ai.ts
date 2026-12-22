@@ -27,6 +27,7 @@ import { z } from "zod";
 import { withHostedUsageReservation } from "./hosted-usage";
 import type { JsonSchemaDefinition } from "./llm/types";
 import { createConfiguredLlmService, resolveLlmModel } from "./modelSelection";
+import { relevanceScorer } from "./resume-quality";
 
 // Serialized document limit; contacts, photos and other unrelated profile data are never sent.
 const COWORK_DOCUMENT_MAX_BYTES = 250_000;
@@ -371,11 +372,8 @@ async function rankExperienceBulletsImpl(
 
 /** Score duty text and tags against job-description terms. */
 export function libraryBulletOverlap(jobDescription: string): (bullet: ExperienceBullet) => number {
-  const terms = new Set(jobDescription.toLowerCase().match(/[a-z0-9+#]+/g) ?? []);
-  return (bullet: ExperienceBullet) =>
-    (`${bullet.text} ${bullet.tags.join(" ")}`.toLowerCase().match(/[a-z0-9+#]+/g) ?? []).filter(
-      (term) => terms.has(term),
-    ).length;
+  const relevance = relevanceScorer(jobDescription);
+  return (bullet: ExperienceBullet) => relevance(`${bullet.text} ${bullet.tags.join(" ")}`);
 }
 
 export function selectLibraryBullets(
