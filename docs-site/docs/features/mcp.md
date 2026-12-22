@@ -9,13 +9,13 @@ sidebar_position: 12
 
 An MCP server at `/mcp` on your JobOps address. A connected assistant works as **you**: it sees your jobs, career library and resumes and nobody else's.
 
-| Area     | Tools                                                                                                                                                                        |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Account  | `get_account`, `subscribe` (when billing is on). Changing or cancelling is done in JobOps.                                                                                   |
-| Jobs     | `search_jobs`, `get_search_status`, `list_jobs`, `get_job`, `add_job`, `read_job_page`, `set_job_status`, `list_watchlist`                                                   |
-| Tracking | `list_job_notes`, `add_job_note`, `mark_applied`, `get_job_timeline`, `add_application_stage`                                                                                |
+| Area     | Tools                                                                                                                                                                                         |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Account  | `get_account`, `subscribe` (when billing is on). Changing or cancelling is done in JobOps.                                                                                                    |
+| Jobs     | `search_jobs`, `get_search_status`, `list_jobs`, `get_job`, `add_job`, `read_job_page`, `set_job_status`, `list_watchlist`                                                                    |
+| Tracking | `list_job_notes`, `add_job_note`, `mark_applied`, `get_job_timeline`, `add_application_stage`                                                                                                 |
 | Resumes  | `import_resume`, `tailor_resume`, `get_job_resume`, `render_resume_pdf`, `download_resume_pdf`, `list_resumes`, `get_profile`, `list_career_library`, `add_career_item`, `update_career_item` |
-| Applying | `apply_to_job`, `get_application`, `answer_application_questions`, `cancel_application`                                                                                      |
+| Applying | `apply_to_job`, `get_application`, `answer_application_questions`, `cancel_application`                                                                                                       |
 
 Settings, credentials, backups, user management and approving an application are **not** available to agents.
 
