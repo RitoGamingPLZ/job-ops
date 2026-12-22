@@ -120,7 +120,15 @@ export const EXTRACT_FORM_SOURCE = `(function (opts) {
     return 'text';
   }
 
-  var root = document.querySelector('form') || document.body;
+  // A page can hold search and newsletter forms too: take the one with the most fields.
+  function weight(node) {
+    return node.querySelectorAll('input:not([type="hidden"]):not([type="search"]), textarea, select').length +
+      (node.querySelector('input[type="file"]') ? 100 : 0);
+  }
+  var root = document.body;
+  var forms = document.querySelectorAll('form');
+  var best = 1;
+  for (var f = 0; f < forms.length; f++) if (weight(forms[f]) > best) { best = weight(forms[f]); root = forms[f]; }
   var fields = [];
   var seenRadio = {};
   var controls = root.querySelectorAll('input, textarea, select, [role="combobox"]');

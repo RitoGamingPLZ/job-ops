@@ -67,7 +67,7 @@ export function profileValues(profile: ResumeProfile | null | undefined): ApplyV
   return values;
 }
 
-function choose(field: SnapshotField, value: string, askEvery: boolean): Resolution {
+export function choose(field: SnapshotField, value: string, askEvery: boolean): Resolution {
   if (field.control === "checkbox") {
     if (isYes(value)) return { kind: "checkbox", checked: true };
     if (isNo(value)) return { kind: "checkbox", checked: false };
@@ -83,6 +83,31 @@ function choose(field: SnapshotField, value: string, askEvery: boolean): Resolut
   return { kind: "value", value, askEvery };
 }
 
+const COUNTRY_ALIASES: Record<string, string[]> = {
+  US: ["United States of America", "USA"],
+  GB: ["UK", "Great Britain"],
+  AE: ["UAE"],
+};
+
+/** Forms list countries by name; a profile usually stores the two-letter code. */
+function chooseCountry(field: SnapshotField, code: string): Resolution {
+  const upper = code.toUpperCase();
+  let name: string | undefined;
+  try {
+    name = new Intl.DisplayNames(["en"], { type: "region" }).of(upper);
+  } catch {
+    name = undefined;
+  }
+  let first: Resolution | undefined;
+  for (const value of [name, ...(COUNTRY_ALIASES[upper] ?? []), code]) {
+    if (!value) continue;
+    const resolution = choose(field, value, false);
+    if (resolution.kind !== "missing") return resolution;
+    first ??= resolution;
+  }
+  return first ?? { kind: "missing", reason: "no_value" };
+}
+
 /** Turn a rule's source into something the page can apply to this field. */
 export function resolveSource(
   source: FieldSource,
@@ -92,7 +117,10 @@ export function resolveSource(
   switch (source.kind) {
     case "profile": {
       const value = values.profile[source.path];
-      return value ? choose(field, value, false) : { kind: "missing", reason: "no_value" };
+      if (!value) return { kind: "missing", reason: "no_value" };
+      return source.path === "basics.location.countryCode"
+        ? chooseCountry(field, value)
+        : choose(field, value, false);
     }
     case "answer": {
       const saved = values.answers.find((answer) => answer.questionKey === source.questionKey);

@@ -20,7 +20,7 @@ import {
   type SuccessGuard,
   type VisibleWhen,
 } from "./types";
-import { type ApplyValues, type Resolution, resolveSource } from "./values";
+import { type ApplyValues, choose, type Resolution, resolveSource } from "./values";
 
 type ReviewReason =
   | "planner"
@@ -228,7 +228,11 @@ export async function executeApply(input: ExecuteInput): Promise<ExecuteResult> 
     }
     const stepId = stepIdFor(snapshot, stepIndex);
     const known = new Set(snapshot.fields.map((field) => field.key));
-    const queue = [...snapshot.fields];
+    // Uploads go first: many sites read the resume and fill (or overwrite) other fields from it.
+    const queue = [...snapshot.fields].sort(
+      (a, b) => Number(b.control === "file") - Number(a.control === "file"),
+    );
+    const typed: { field: SnapshotField; value: string }[] = [];
     const visibleWhenFor = new Map<string, VisibleWhen>();
     const stepMissing: MissingField[] = [];
 
@@ -282,206 +286,262 @@ export async function executeApply(input: ExecuteInput): Promise<ExecuteResult> 
     await ensureRules(snapshot.fields);
 
     const handled = new Set<string>();
-    while (queue.length) {
-      const field = queue.shift() as SnapshotField;
-      if (handled.has(field.key)) continue;
-      handled.add(field.key);
+    for (let round = 0; queue.length && round < 3; round++) {
+      while (queue.length) {
+        const field = queue.shift() as SnapshotField;
+        if (handled.has(field.key)) continue;
+        handled.add(field.key);
 
-      let origin: AnswerEntry["origin"] = "trusted";
-      let rule = trusted.find(field);
-      if (!rule) {
-        rule = candidate.find(field);
-        origin = "candidate";
-      }
-      if (!rule) {
-        rule = planned.get(field.key);
-        origin = "planner";
-      }
-      const approvedValue = input.approved?.[field.key];
+        let origin: AnswerEntry["origin"] = "trusted";
+        let rule = trusted.find(field);
+        if (!rule) {
+          rule = candidate.find(field);
+          origin = "candidate";
+        }
+        if (!rule) {
+          rule = planned.get(field.key);
+          origin = "planner";
+        }
+        const approvedValue = input.approved?.[field.key];
 
-      let source: FieldSource | undefined;
-      let resolution: Resolution | undefined;
-      if (approvedValue !== undefined && field.control !== "file") {
-        resolution = { kind: "value", value: approvedValue, askEvery: false };
-        source = rule?.source;
-      } else if (rule) {
-        for (const option of [rule, ...(rule.alternatives ?? [])]) {
-          const attempt = resolveSource(option.source, field, values);
-          if (attempt.kind !== "missing") {
+        let source: FieldSource | undefined;
+        let resolution: Resolution | undefined;
+        if (approvedValue !== undefined && field.control !== "file") {
+          resolution = choose(field, approvedValue, false);
+          source = rule?.source;
+        } else if (rule) {
+          for (const option of [rule, ...(rule.alternatives ?? [])]) {
+            const attempt = resolveSource(option.source, field, values);
+            if (attempt.kind !== "missing") {
+              resolution = attempt;
+              source = option.source;
+              break;
+            }
             resolution = attempt;
             source = option.source;
-            break;
           }
-          resolution = attempt;
-          source = option.source;
         }
-      }
 
-      // A cover letter is written for the job when the person has none, and reviewed like any
-      // written answer. Text the person approved (or edited) is uploaded exactly as approved.
-      let coverLetterText: string | null = null;
-      if (
-        source?.kind === "document" &&
-        source.doc === "coverLetter" &&
-        (resolution?.kind === "missing" || approvedValue !== undefined)
-      ) {
-        const text =
-          approvedValue ?? (await input.generator?.generate("cover_note", field)) ?? null;
-        if (text) {
-          coverLetterText = text;
-          resolution = {
-            kind: "document",
-            file: { name: "cover-letter.txt", bytesBase64: Buffer.from(text).toString("base64") },
-          };
-        }
-      }
-
-      if (!rule || !resolution || resolution.kind === "missing") {
-        const reason = !rule
-          ? "no_source"
-          : resolution?.kind === "missing"
-            ? resolution.reason
-            : "no_source";
-        if (field.required) {
-          stepMissing.push({
-            fieldKey: field.key,
-            questionKey: questionKey(field.label, field.control, field.options),
-            label: field.label,
-            control: field.control,
-            ...(field.options?.length ? { options: field.options } : {}),
-            required: true,
-            stepIndex,
-            reason,
-          });
-          trace.push({ stepIndex, action: "missing", fieldKey: field.key, outcome: "failed" });
-        } else {
-          skippedFields.push({ fieldKey: field.key, label: field.label });
-          trace.push({ stepIndex, action: "skip", fieldKey: field.key, outcome: "ok" });
-        }
-        continue;
-      }
-
-      if (origin === "candidate") reviewReasons.add("candidate_rule");
-
-      let generated = coverLetterText !== null;
-      if (generated) reviewReasons.add("generated");
-      let askEvery = false;
-      try {
-        if (resolution.kind === "generate") {
+        // A cover letter is written for the job when the person has none, and reviewed like any
+        // written answer. Text the person approved (or edited) is uploaded exactly as approved.
+        let coverLetterText: string | null = null;
+        if (
+          source?.kind === "document" &&
+          source.doc === "coverLetter" &&
+          (resolution?.kind === "missing" || approvedValue !== undefined)
+        ) {
           const text =
-            approvedValue ?? (await input.generator?.generate(resolution.prompt, field)) ?? null;
-          if (!text) {
-            if (field.required) {
-              stepMissing.push({
-                fieldKey: field.key,
-                questionKey: questionKey(field.label, field.control, field.options),
-                label: field.label,
-                control: field.control,
-                required: true,
-                stepIndex,
-                reason: "no_value",
-              });
-              trace.push({ stepIndex, action: "missing", fieldKey: field.key, outcome: "failed" });
-            }
-            continue;
+            approvedValue ?? (await input.generator?.generate("cover_note", field)) ?? null;
+          if (text) {
+            coverLetterText = text;
+            resolution = {
+              kind: "document",
+              file: { name: "cover-letter.txt", bytesBase64: Buffer.from(text).toString("base64") },
+            };
           }
-          resolution = { kind: "value", value: text, askEvery: false };
-          generated = true;
-          reviewReasons.add("generated");
         }
-        if (resolution.kind === "value") {
-          askEvery = resolution.askEvery;
-          if (askEvery) reviewReasons.add("ask_every_time");
-          await page.fill(field, resolution.value);
-          trace.push({
-            stepIndex,
-            action: "fill",
-            fieldKey: field.key,
-            sourceKind: source?.kind,
-            outcome: "ok",
-          });
-        } else if (resolution.kind === "checkbox") {
-          await page.setChecked(field, resolution.checked);
-          trace.push({
-            stepIndex,
-            action: "fill",
-            fieldKey: field.key,
-            sourceKind: source?.kind,
-            outcome: "ok",
-          });
-        } else if (resolution.kind === "document") {
-          await page.upload(field, {
-            name: resolution.file.name,
-            bytes: Buffer.from(resolution.file.bytesBase64, "base64"),
-          });
-          trace.push({
-            stepIndex,
-            action: "upload",
-            fieldKey: field.key,
-            sourceKind: "document",
-            outcome: "ok",
-          });
+
+        // A saved answer to this very question is used even with no rule (and no model) to say so.
+        if ((!rule || !resolution || resolution.kind === "missing") && field.control !== "file") {
+          const own: FieldSource = {
+            kind: "answer",
+            questionKey: questionKey(field.label, field.control, field.options),
+          };
+          const saved = resolveSource(own, field, values);
+          if (saved.kind !== "missing") {
+            if (!rule) {
+              rule = {
+                key: field.key,
+                label: field.label,
+                locator: field.locator,
+                control: field.control,
+                required: field.required,
+                source: own,
+                ...(field.options?.length ? { options: field.options } : {}),
+                stats: emptyStats("user"),
+              };
+              learnRule(stepId, snapshot.heading, rule);
+            }
+            resolution = saved;
+            source = own;
+            origin = "candidate";
+          }
         }
-      } catch {
-        trace.push({ stepIndex, action: "error", fieldKey: field.key, outcome: "failed" });
+
+        if (!rule || !resolution || resolution.kind === "missing") {
+          const reason = !rule
+            ? "no_source"
+            : resolution?.kind === "missing"
+              ? resolution.reason
+              : "no_source";
+          if (field.required) {
+            stepMissing.push({
+              fieldKey: field.key,
+              questionKey: questionKey(field.label, field.control, field.options),
+              label: field.label,
+              control: field.control,
+              ...(field.options?.length ? { options: field.options } : {}),
+              required: true,
+              stepIndex,
+              reason,
+            });
+            trace.push({ stepIndex, action: "missing", fieldKey: field.key, outcome: "failed" });
+          } else {
+            skippedFields.push({ fieldKey: field.key, label: field.label });
+            trace.push({ stepIndex, action: "skip", fieldKey: field.key, outcome: "ok" });
+          }
+          continue;
+        }
+
+        if (origin === "candidate") reviewReasons.add("candidate_rule");
+
+        let generated = coverLetterText !== null;
+        if (generated) reviewReasons.add("generated");
+        let askEvery = false;
+        try {
+          if (resolution.kind === "generate") {
+            const text =
+              approvedValue ?? (await input.generator?.generate(resolution.prompt, field)) ?? null;
+            if (!text) {
+              if (field.required) {
+                stepMissing.push({
+                  fieldKey: field.key,
+                  questionKey: questionKey(field.label, field.control, field.options),
+                  label: field.label,
+                  control: field.control,
+                  required: true,
+                  stepIndex,
+                  reason: "no_value",
+                });
+                trace.push({
+                  stepIndex,
+                  action: "missing",
+                  fieldKey: field.key,
+                  outcome: "failed",
+                });
+              }
+              continue;
+            }
+            resolution = { kind: "value", value: text, askEvery: false };
+            generated = true;
+            reviewReasons.add("generated");
+          }
+          if (resolution.kind === "value") {
+            askEvery = resolution.askEvery;
+            if (askEvery) reviewReasons.add("ask_every_time");
+            await page.fill(field, resolution.value);
+            typed.push({ field, value: resolution.value });
+            trace.push({
+              stepIndex,
+              action: "fill",
+              fieldKey: field.key,
+              sourceKind: source?.kind,
+              outcome: "ok",
+            });
+          } else if (resolution.kind === "checkbox") {
+            await page.setChecked(field, resolution.checked);
+            trace.push({
+              stepIndex,
+              action: "fill",
+              fieldKey: field.key,
+              sourceKind: source?.kind,
+              outcome: "ok",
+            });
+          } else if (resolution.kind === "document") {
+            await page.upload(field, {
+              name: resolution.file.name,
+              bytes: Buffer.from(resolution.file.bytesBase64, "base64"),
+            });
+            trace.push({
+              stepIndex,
+              action: "upload",
+              fieldKey: field.key,
+              sourceKind: "document",
+              outcome: "ok",
+            });
+          }
+        } catch {
+          trace.push({ stepIndex, action: "error", fieldKey: field.key, outcome: "failed" });
+          usedRules.push({
+            key: rule.key,
+            trusted: origin === "trusted",
+            ok: false,
+            source: source ?? rule.source,
+          });
+          if (field.required) return finish("failed", { reasonCode: "fill_failed" });
+          continue;
+        }
+
         usedRules.push({
           key: rule.key,
           trusted: origin === "trusted",
-          ok: false,
+          ok: true,
           source: source ?? rule.source,
         });
-        if (field.required) return finish("failed", { reasonCode: "fill_failed" });
-        continue;
-      }
+        answers.push({
+          stepIndex,
+          fieldKey: field.key,
+          questionKey: questionKey(field.label, field.control, field.options),
+          label: field.label,
+          control: field.control,
+          display: coverLetterText ?? describeValue(resolution, field),
+          sourceKind: generated ? "generated" : (source?.kind ?? "constant"),
+          origin,
+          generated,
+          askEvery,
+        });
 
-      usedRules.push({
-        key: rule.key,
-        trusted: origin === "trusted",
-        ok: true,
-        source: source ?? rule.source,
-      });
-      answers.push({
-        stepIndex,
-        fieldKey: field.key,
-        questionKey: questionKey(field.label, field.control, field.options),
-        label: field.label,
-        control: field.control,
-        display: coverLetterText ?? describeValue(resolution, field),
-        sourceKind: generated ? "generated" : (source?.kind ?? "constant"),
-        origin,
-        generated,
-        askEvery,
-      });
-
-      // Answers can reveal fields. Record what appeared and what caused it, so the recipe learns
-      // its conditional branches, then queue the new fields.
-      if (CHOICE_CONTROLS.has(field.control) && resolution.kind !== "document") {
-        const after = await page.snapshot();
-        const fresh = after.fields.filter((item) => !known.has(item.key));
-        if (fresh.length) {
-          const when: VisibleWhen =
-            resolution.kind === "checkbox"
-              ? { field: field.key, op: "checked" }
-              : { field: field.key, op: "equals", value: describeValue(resolution, field) };
-          for (const item of fresh) {
-            known.add(item.key);
-            visibleWhenFor.set(item.key, when);
-            queue.push(item);
-          }
-          snapshot = after;
-          await ensureRules(fresh);
-          for (const item of fresh) {
-            const knownRule = trusted.find(item) ?? candidate.find(item);
-            if (knownRule && !knownRule.visibleWhen)
-              learnRule(stepId, snapshot.heading, { ...knownRule, visibleWhen: when });
-            const plannedRule = planned.get(item.key);
-            if (plannedRule) {
-              plannedRule.visibleWhen = when;
-              learnRule(stepId, snapshot.heading, plannedRule);
+        // Answers can reveal fields. Record what appeared and what caused it, so the recipe learns
+        // its conditional branches, then queue the new fields.
+        if (CHOICE_CONTROLS.has(field.control) && resolution.kind !== "document") {
+          const after = await page.snapshot();
+          const fresh = after.fields.filter((item) => !known.has(item.key));
+          if (fresh.length) {
+            const when: VisibleWhen =
+              resolution.kind === "checkbox"
+                ? { field: field.key, op: "checked" }
+                : { field: field.key, op: "equals", value: describeValue(resolution, field) };
+            for (const item of fresh) {
+              known.add(item.key);
+              visibleWhenFor.set(item.key, when);
+              queue.push(item);
+            }
+            snapshot = after;
+            await ensureRules(fresh);
+            for (const item of fresh) {
+              const knownRule = trusted.find(item) ?? candidate.find(item);
+              if (knownRule && !knownRule.visibleWhen)
+                learnRule(stepId, snapshot.heading, { ...knownRule, visibleWhen: when });
+              const plannedRule = planned.get(item.key);
+              if (plannedRule) {
+                plannedRule.visibleWhen = when;
+                learnRule(stepId, snapshot.heading, plannedRule);
+              }
             }
           }
         }
       }
+
+      // Fields that appeared without a choice causing it, for example after an upload was read.
+      const late = (await page.snapshot()).fields.filter((item) => !known.has(item.key));
+      if (late.length) {
+        for (const item of late) known.add(item.key);
+        await ensureRules(late);
+        queue.push(...late);
+      }
+    }
+
+    // Check that everything typed is still there, and put back what the site replaced.
+    for (const { field, value } of typed) {
+      if (field.control === "combobox" || field.control === "radio") continue;
+      if (await page.holds(field, value)) continue;
+      await page.fill(field, value).catch(() => undefined);
+      if (await page.holds(field, value)) continue;
+      trace.push({ stepIndex, action: "error", fieldKey: field.key, outcome: "failed" });
+      if (field.required) return finish("failed", { reasonCode: "fill_failed" });
+      const index = answers.findIndex((answer) => answer.fieldKey === field.key);
+      if (index >= 0) answers.splice(index, 1);
+      skippedFields.push({ fieldKey: field.key, label: field.label });
     }
 
     if (stepMissing.length) {
@@ -504,6 +564,8 @@ export async function executeApply(input: ExecuteInput): Promise<ExecuteResult> 
       step.advance = { kind: submit ? "submit" : "click", locator: control.locator };
 
     if (submit) {
+      // A page with a button but nothing filled is a closed posting or a landing page, not a form.
+      if (!answers.length) return finish("failed", { reasonCode: "no_form_fields" });
       if (mode === "fill") return finish("ready");
       return submitAndVerify(control);
     }

@@ -108,6 +108,10 @@ export class FakeForm implements ApplyPage {
     this.values.set(target.label, value);
   }
 
+  async holds(field: SnapshotField, value: string): Promise<boolean> {
+    return this.values.get(this.find(field).label) === value;
+  }
+
   async setChecked(field: SnapshotField, checked: boolean): Promise<void> {
     const target = this.find(field);
     this.fillCalls++;

@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { verifyPassword } from "../src/server/auth/password";
@@ -269,8 +269,9 @@ describe("prepare-cloudflare-db CLI and generators", () => {
     );
 
     expect(options).toEqual({
-      sourcePath: "/tmp/work/custom/source.db",
-      outPath: "/tmp/work/custom/out.db",
+      // Resolved the way the CLI does it, so Windows gets its drive letter.
+      sourcePath: resolve("/tmp/work", "custom/source.db"),
+      outPath: resolve("/tmp/work", "custom/out.db"),
       adminPrefix: "ops-admin",
       excludeUsers: ["onboarding-test", "temp-guest"],
       keepExistingAdmins: true,

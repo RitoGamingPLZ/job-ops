@@ -58,6 +58,13 @@ When none of these apply, the application is submitted without a stop.
 - Your values (name, email, answers) are sent to the browser for the duration of one attempt. They are never stored in the shared form rules.
 - AI-written answers use your own AI provider and key from **Settings**.
 
+### How filling stays accurate
+
+- Your resume is uploaded before anything is typed, and every typed value is checked afterwards. A value the site replaced is entered again; if it will not stay, the attempt fails rather than send it wrong.
+- A dropdown is only filled by choosing a matching option. JobOps never presses Enter to force one.
+- An answer you saved for the same question is used even without an AI model.
+- A page with nothing to fill, such as a closed posting, is never submitted.
+
 ## Common problems
 
 **"Check email"** The site did not clearly confirm receipt (or the connection dropped after you approved). A field error displayed after clicking Submit also triggers this status. The application may or may not have been sent, so it is never retried automatically. If [Gmail tracking](/docs/features/post-application-tracking) is connected, the application is marked submitted by itself when the site's confirmation email arrives. Otherwise check your email for a confirmation before applying again.
