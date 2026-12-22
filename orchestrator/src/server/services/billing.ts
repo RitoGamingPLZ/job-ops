@@ -45,7 +45,8 @@ function requireEnv(key: string): string {
 function getStripe(): Stripe {
   const key = requireEnv("STRIPE_SECRET_KEY");
   if (!stripeClient || stripeClientKey !== key) {
-    stripeClient = new Stripe(key);
+    // The default Node HTTP client never gets an answer inside a Cloudflare Durable Object.
+    stripeClient = new Stripe(key, { httpClient: Stripe.createFetchHttpClient(), timeout: 20_000 });
     stripeClientKey = key;
   }
   return stripeClient;
