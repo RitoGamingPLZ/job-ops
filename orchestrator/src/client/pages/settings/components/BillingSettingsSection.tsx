@@ -5,7 +5,6 @@ import {
   type HostedUsageAction,
   type PaidPlan,
   PLAN_LABELS,
-  PLAN_PRICES_USD,
 } from "@shared/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,8 +30,6 @@ const usageLabels: Record<HostedUsageAction, string> = {
   pdf_export: "PDF exports",
   application: "Applications",
 };
-
-const PAID_PLANS = Object.keys(PLAN_PRICES_USD) as PaidPlan[];
 
 const dollars = (mills: number, digits = 2) => `$${(mills / 1_000).toFixed(digits)}`;
 
@@ -96,11 +93,18 @@ export function BillingSettingsSection({
             </Button>
           ) : granted && plan === "pro" ? null : (
             <div className="flex flex-col gap-2">
-              {PAID_PLANS.filter((paid) => paid !== plan).map((paid) => (
-                <Button key={paid} type="button" disabled={busy} onClick={() => onUpgrade(paid)}>
-                  {PLAN_LABELS[paid]} · ${PLAN_PRICES_USD[paid]} / month
-                </Button>
-              ))}
+              {(status?.plans ?? []).map((offer) =>
+                offer.plan === "free" || offer.plan === plan ? null : (
+                  <Button
+                    key={offer.plan}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onUpgrade(offer.plan as PaidPlan)}
+                  >
+                    {PLAN_LABELS[offer.plan]} · ${offer.priceUsd} / month
+                  </Button>
+                ),
+              )}
             </div>
           )}
         </CardHeader>

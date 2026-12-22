@@ -127,6 +127,7 @@ export class AppStore extends DurableObject<Env> {
       backupR2Bucket: this.env.BACKUP_BUCKET ?? null,
       env: this.env as unknown as Record<string, unknown>,
       port: DO_EXPRESS_PORT,
+      waitUntil: (task) => this.ctx.waitUntil(task),
       // MCP tools call the app's own API; hand those requests straight back to Express.
       internalDispatch: async ({ method, path, headers, body }) => {
         const response = await handleAsNodeRequest(

@@ -3,6 +3,7 @@ import {
   fieldKey,
   formFingerprint,
   matchOption,
+  matchPlace,
   normalizeLabel,
   questionKey,
   type SnapshotField,
@@ -78,5 +79,26 @@ describe("choosing and keeping values", () => {
     expect(valueHeld("url", "https://ada.dev", "ada.dev")).toBe(true);
     expect(valueHeld("email", "ada@example.com", "")).toBe(false);
     expect(valueHeld("text", "Ada", "Augusta")).toBe(false);
+  });
+});
+
+describe("matchPlace", () => {
+  const places = [
+    "London, Ontario, Canada",
+    "London, England, United Kingdom",
+    "Londonderry, Northern Ireland, United Kingdom",
+  ];
+
+  it("picks the place in the candidate's country over the first listed", () => {
+    expect(matchPlace("London", places, ["GB", "United Kingdom"])).toBe(1);
+  });
+
+  it("chooses nothing when no namesake fits the profile", () => {
+    expect(matchPlace("London", places, ["France"])).toBe(-1);
+  });
+
+  it("takes the only namesake, or the first when the profile says nothing", () => {
+    expect(matchPlace("London", places.slice(1), ["France"])).toBe(0);
+    expect(matchPlace("London", places, [])).toBe(0);
   });
 });

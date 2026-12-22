@@ -379,6 +379,12 @@ export async function runPipeline(
       tenantState.isRunning = false;
       tenantState.activePipelineRunId = null;
       progressHelpers.failed("The search could not be started");
+      if (options?.hostedUsageReservationId) {
+        await settleHostedUsageReservation({
+          reservationId: options.hostedUsageReservationId,
+          usedUnits: 0,
+        });
+      }
       throw error;
     },
   );

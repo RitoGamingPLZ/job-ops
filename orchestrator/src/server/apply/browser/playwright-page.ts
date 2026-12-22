@@ -3,7 +3,7 @@ import {
   type AdvanceControl,
   type FormSnapshot,
   matchOption,
-  normalizeLabel,
+  matchPlace,
   type SnapshotField,
   valueHeld,
 } from "../form-model";
@@ -97,7 +97,7 @@ export class PlaywrightApplyPage implements ApplyPage {
     }
   }
 
-  async fill(field: SnapshotField, value: string): Promise<void> {
+  async fill(field: SnapshotField, value: string, placeHints?: string[]): Promise<void> {
     const element = await target(this.page, field);
     switch (field.control) {
       case "select":
@@ -108,7 +108,7 @@ export class PlaywrightApplyPage implements ApplyPage {
       case "combobox":
         await element.click({ timeout: ACTION_TIMEOUT_MS });
         await element.pressSequentially(value, { delay: 15 });
-        await this.pickOption(value);
+        await this.pickOption(value, placeHints);
         return;
       case "radio": {
         const handle = field.optionHandles?.[value];
@@ -125,17 +125,13 @@ export class PlaywrightApplyPage implements ApplyPage {
    * Click the suggestion that means `value`, waiting for ones loaded as you type. Never presses
    * Enter: in a form that can send it, and it reports success with nothing chosen.
    */
-  private async pickOption(value: string): Promise<void> {
+  private async pickOption(value: string, placeHints: string[] = []): Promise<void> {
     const options = this.page.locator(OPEN_OPTIONS);
     const deadline = Date.now() + SUGGESTION_WAIT_MS;
-    const wanted = normalizeLabel(value);
     do {
       const shown = (await options.allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim());
       const match = matchOption(value, shown);
-      // A place search answers "London" with "London, England, ..."; take the site's first such one.
-      const index = match
-        ? shown.indexOf(match)
-        : shown.findIndex((text) => normalizeLabel(text.split(",")[0]) === wanted);
+      const index = match ? shown.indexOf(match) : matchPlace(value, shown, placeHints);
       if (index >= 0) {
         await options.nth(index).click({ timeout: ACTION_TIMEOUT_MS });
         return;

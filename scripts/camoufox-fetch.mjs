@@ -48,5 +48,18 @@ if (githubToken) {
   };
 }
 
-await (await new CamoufoxFetcher().init()).install();
-await downloadMmdb();
+// GitHub drops release downloads now and then, which would fail the whole image build.
+async function retry(label, download, attempts = 5) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await download();
+    } catch (error) {
+      if (attempt >= attempts) throw error;
+      console.warn(`${label} failed (attempt ${attempt}/${attempts}): ${error.message}`);
+      await new Promise((resolve) => setTimeout(resolve, attempt * 10_000));
+    }
+  }
+}
+
+await retry("Camoufox download", async () => (await new CamoufoxFetcher().init()).install());
+await retry("GeoIP download", downloadMmdb);

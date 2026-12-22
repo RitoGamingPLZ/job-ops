@@ -23,6 +23,7 @@ import { useAnalyticsIdentity } from "./hooks/useAnalyticsIdentity";
 import { useDemoInfo } from "./hooks/useDemoInfo";
 import { setAuthNavigator } from "./lib/auth-navigation";
 import { AdminInvitationsPage } from "./pages/AdminInvitationsPage";
+import { AdminPlansPage } from "./pages/AdminPlansPage";
 import { AdminUsersPage } from "./pages/AdminUsersPage";
 import { GmailOauthCallbackPage } from "./pages/GmailOauthCallbackPage";
 import { HomePage } from "./pages/HomePage";
@@ -289,6 +290,7 @@ export const App: React.FC = () => {
                           path="/invitations"
                           element={<AdminRoute page={<AdminInvitationsPage />} />}
                         />
+                        <Route path="/plans" element={<AdminRoute page={<AdminPlansPage />} />} />
                         <Route
                           path="/tracking-inbox"
                           element={

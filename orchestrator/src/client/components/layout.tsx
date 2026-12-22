@@ -71,7 +71,7 @@ export const AppModeProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 };
 
-const ADMIN_ONLY_PATHS = ["/users", "/invitations"];
+const ADMIN_ONLY_PATHS = ["/users", "/invitations", "/plans"];
 
 const buildSignInPath = (username: string, nextPath: string): string => {
   const params = new URLSearchParams();
