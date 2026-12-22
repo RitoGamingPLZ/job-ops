@@ -47,6 +47,22 @@ describe("JobSpy manifest map-radius planning", () => {
     expect(manifest.providesSources).toEqual(["indeed", "linkedin"]);
   });
 
+  it("searches the run's country, not the one saved in settings", async () => {
+    await manifest.run({
+      source: "indeed",
+      selectedSources: ["indeed"],
+      settings: { jobspyCountryIndeed: "united kingdom", searchCities: "Leeds" },
+      searchTerms: ["developer"],
+      selectedCountry: "canada",
+      locationIntent: { selectedCountry: "canada", cityLocations: [] },
+      sourceLocationPlan: { requestedCities: [] },
+    } as unknown as ExtractorRuntimeContext);
+
+    expect(runJobSpyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ countryIndeed: "canada", location: undefined }),
+    );
+  });
+
   it("keeps the configured allowance for manual cities", async () => {
     const locations = ["Leeds", "Bradford"];
     await manifest.run({
