@@ -63,6 +63,8 @@ export interface WatchlistImportState {
 }
 
 export interface WatchlistSourceDraftCardProps {
+  /** How many companies the account can watch. */
+  sourceLimit: number;
   sourceDrafts: SourceSelectionDraft[];
   sourceStatusByDraftId: Record<string, "watching" | "unsaved">;
   catalogSources: WatchlistSource[];

@@ -9,6 +9,7 @@ import {
   type BillingPlanSettings,
   PLAN_CREDIT_MILLS,
   PLAN_PRICES_USD,
+  PLAN_WATCH_SOURCE_LIMITS,
 } from "@shared/types";
 
 export type StoredBillingPlan = BillingPlanSettings & { previousPriceIds: string[] };
@@ -34,6 +35,7 @@ export async function getBillingPlans(): Promise<Record<AccountPlan, StoredBilli
         plan,
         priceUsd: row ? row.priceCents / 100 : plan === "free" ? 0 : PLAN_PRICES_USD[plan],
         creditMills: row?.creditMills ?? PLAN_CREDIT_MILLS[plan],
+        watchSourceLimit: row?.watchSourceLimit ?? PLAN_WATCH_SOURCE_LIMITS[plan],
         stripePriceId,
         previousPriceIds: row ? (JSON.parse(row.previousPriceIds) as string[]) : [],
       };

@@ -1,10 +1,6 @@
 import * as api from "@client/api";
 import { StatusIndicator } from "@client/components/StatusIndicator";
-import {
-  MAX_WATCHLIST_SOURCES,
-  type WatchlistSource,
-  type WatchlistSourceTypeDescriptor,
-} from "@shared/types.js";
+import { type WatchlistSource, type WatchlistSourceTypeDescriptor } from "@shared/types.js";
 import { ExternalLink, Loader2, Plus, RefreshCw, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -121,6 +117,7 @@ export function WatchlistSourcesCard({
   onSourceMethodSelected,
   onSourceSearchNoResults,
   onSave,
+  sourceLimit,
 }: WatchlistSourceDraftCardProps) {
   const [logoDataUrls, setLogoDataUrls] = useState<Record<string, string | null>>({});
   // Per draft: has the custom site's filter scan reached an answer (Suggest filters waits on it).
@@ -235,7 +232,7 @@ export function WatchlistSourcesCard({
               <WatchlistGroupsMenu
                 groups={groups ?? []}
                 addedCatalogSourceIds={addedCatalogSourceIds}
-                isFull={sourceDrafts.length >= MAX_WATCHLIST_SOURCES}
+                isFull={sourceDrafts.length >= sourceLimit}
                 onAddGroup={onAddGroup}
               />
             ) : null}
@@ -258,7 +255,7 @@ export function WatchlistSourcesCard({
               type="button"
               size="sm"
               variant="ghost"
-              disabled={sourceDrafts.length >= MAX_WATCHLIST_SOURCES}
+              disabled={sourceDrafts.length >= sourceLimit}
               onClick={(e) => {
                 e.preventDefault();
                 onAddSource();

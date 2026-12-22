@@ -145,6 +145,7 @@ export function useWatchlistPipelineSources(options?: {
     () => watchlistSourcesQuery.data?.selectedSources ?? [],
     [watchlistSourcesQuery.data],
   );
+  const sourceLimit = watchlistSourcesQuery.data?.sourceLimit ?? MAX_WATCHLIST_SOURCES;
   const watchlistCatalogSources = useMemo(
     () => watchlistSourcesQuery.data?.catalogSources ?? [],
     [watchlistSourcesQuery.data],
@@ -249,7 +250,7 @@ export function useWatchlistPipelineSources(options?: {
       }));
       const alreadyAdded = getCoveredCatalogSourceIds(currentDrafts, watchlistCatalogSources);
       const catalogById = new Map(watchlistCatalogSources.map((source) => [source.id, source]));
-      const room = Math.max(0, MAX_WATCHLIST_SOURCES - watchlistSources.length);
+      const room = Math.max(0, sourceLimit - watchlistSources.length);
       const missing = group.sourceIds.flatMap((id) => {
         const source = catalogById.get(id);
         return source && !alreadyAdded.has(id) ? [source] : [];
@@ -259,7 +260,7 @@ export function useWatchlistPipelineSources(options?: {
       if (toAdd.length === 0) {
         toast.info(
           missing.length > 0
-            ? `Your watchlist is full (${MAX_WATCHLIST_SOURCES} sources max).`
+            ? `Your watchlist is full (${sourceLimit} sources max).`
             : `Everything in ${group.label} is already in your watchlist.`,
         );
         return;
@@ -292,13 +293,13 @@ export function useWatchlistPipelineSources(options?: {
         showErrorToast(error, `Failed to add ${group.label} to Watchlist`);
       }
     },
-    [saveSourcesMutation, watchlistCatalogSources, watchlistSources],
+    [saveSourcesMutation, sourceLimit, watchlistCatalogSources, watchlistSources],
   );
 
   const addCustomWatchlistSource = useCallback(
     async (input: AddCustomWatchlistSourceInput): Promise<boolean> => {
-      if (watchlistSources.length >= MAX_WATCHLIST_SOURCES) {
-        toast.info(`Your watchlist is full (${MAX_WATCHLIST_SOURCES} sources max).`);
+      if (watchlistSources.length >= sourceLimit) {
+        toast.info(`Your watchlist is full (${sourceLimit} sources max).`);
         return false;
       }
 

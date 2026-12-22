@@ -842,3 +842,57 @@ describe("Watchlist API routes", () => {
     });
   });
 });
+
+describe("Watchlist plan limit", () => {
+  let server: Server;
+  let baseUrl: string;
+  let closeDb: () => void;
+  let tempDir: string;
+
+  beforeEach(async () => {
+    ({ server, baseUrl, closeDb, tempDir } = await startServer({
+      env: { ...AUTH_ENV, JOBOPS_BILLING_ENABLED: "true" },
+    }));
+  });
+
+  afterEach(async () => stopServer({ server, closeDb, tempDir }));
+
+  it("lets a free account watch five companies, and no more", async () => {
+    const admin = await login(baseUrl, "admin", "secret");
+    const invited = await fetch(`${baseUrl}/api/workspaces/invitations`, {
+      method: "POST",
+      headers: authHeaders(admin),
+      body: JSON.stringify({ label: "sam" }),
+    });
+    const { invitation } = (await invited.json()).data;
+    const joined = await fetch(`${baseUrl}/api/auth/invitations/${invitation.token}/accept`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "sam", password: "invitee-password-1" }),
+    });
+    const headers = authHeaders((await joined.json()).data.token);
+
+    const url = `${baseUrl}/api/watchlist/sources`;
+    const payload = (await (await fetch(url, { headers })).json()).data;
+    expect(payload.sourceLimit).toBe(5);
+
+    const selections = payload.catalogSources
+      .slice(0, 6)
+      .map((source: { id: string; sourceType: string; careersUrl: string }) => ({
+        catalogSourceId: source.id,
+        sourceType: source.sourceType,
+        careersUrl: source.careersUrl,
+      }));
+    const save = (count: number) =>
+      fetch(url, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ selections: selections.slice(0, count) }),
+      });
+
+    expect((await save(5)).status).toBe(200);
+    const over = await save(6);
+    expect(over.status).toBe(422);
+    expect((await over.json()).error.message).toContain("Free plan can watch up to 5");
+  });
+});

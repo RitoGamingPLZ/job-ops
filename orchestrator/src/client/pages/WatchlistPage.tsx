@@ -170,6 +170,7 @@ export const WatchlistPage: React.FC = () => {
 
   const catalogSources = watchlistSourcesResponse?.catalogSources ?? [];
   const selectedSources = watchlistSourcesResponse?.selectedSources ?? [];
+  const sourceLimit = watchlistSourcesResponse?.sourceLimit ?? MAX_WATCHLIST_SOURCES;
   const sourceTypes = watchlistSourcesResponse?.availableSourceTypes ?? [];
   const defaultSourceType = getDefaultCustomWatchlistSourceType(sourceTypes);
 
@@ -274,7 +275,7 @@ export const WatchlistPage: React.FC = () => {
   function addSourceGroup(group: WatchlistSourceGroup) {
     const alreadyAdded = getCoveredCatalogSourceIds(sourceDrafts, catalogSources);
     const catalogById = new Map(catalogSources.map((source) => [source.id, source]));
-    const room = Math.max(0, MAX_WATCHLIST_SOURCES - sourceDrafts.length);
+    const room = Math.max(0, sourceLimit - sourceDrafts.length);
 
     const missing = group.sourceIds.flatMap((id) => {
       const source = catalogById.get(id);
@@ -285,7 +286,7 @@ export const WatchlistPage: React.FC = () => {
     if (toAdd.length === 0) {
       toast.info(
         missing.length > 0
-          ? `Your watchlist is full (${MAX_WATCHLIST_SOURCES} sources max).`
+          ? `Your watchlist is full (${sourceLimit} sources max).`
           : `Everything in ${group.label} is already in your watchlist.`,
       );
       return;
@@ -611,6 +612,7 @@ export const WatchlistPage: React.FC = () => {
       <PageMain>
         <div className="space-y-3">
           <WatchlistSourcesCard
+            sourceLimit={sourceLimit}
             sourceDrafts={sourceDrafts}
             sourceStatusByDraftId={sourceStatusByDraftId}
             catalogSources={catalogSources}
