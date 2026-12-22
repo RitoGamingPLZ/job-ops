@@ -25,6 +25,7 @@ import {
 } from "./policies/retry-policy";
 import { strategies } from "./providers";
 import { normalizeLiteLlmBaseUrl } from "./providers/litellm";
+import { type LlmTraceObserver, traceLlmCall } from "./tracing";
 import type {
   JsonSchemaDefinition,
   LlmApiError,
@@ -102,20 +103,37 @@ export class LlmService {
         error: "CLI LLM providers are unavailable for this hosted account",
       };
     }
+    if (!isCliProvider(this.provider) && this.strategy.requiresApiKey && !this.apiKey) {
+      return { success: false, error: "LLM API key not configured" };
+    }
+
+    return traceLlmCall(
+      {
+        name: options.jsonSchema.name,
+        provider: this.provider,
+        model: normalizeModelForProvider(this.provider, options.model),
+        jobId: options.jobId,
+        signal: options.signal,
+        messages: options.messages,
+      },
+      (observer) => this.dispatchJson(options, observer),
+    );
+  }
+
+  private async dispatchJson<T>(
+    options: LlmRequestOptions<T>,
+    observer: LlmTraceObserver | undefined,
+  ): Promise<LlmResponse<T>> {
     if (this.provider === "codex") {
-      return this.callCliJson("Codex", this.codexClient, options);
+      return this.callCliJson("Codex", this.codexClient, options, observer);
     }
 
     if (this.provider === "gemini_cli") {
-      return this.callCliJson("Gemini CLI", this.geminiCliClient, options);
+      return this.callCliJson("Gemini CLI", this.geminiCliClient, options, observer);
     }
 
     if (this.provider === "claude_cli") {
-      return this.callCliJson("Claude CLI", this.claudeCliClient, options);
-    }
-
-    if (this.strategy.requiresApiKey && !this.apiKey) {
-      return { success: false, error: "LLM API key not configured" };
+      return this.callCliJson("Claude CLI", this.claudeCliClient, options, observer);
     }
 
     const { model, messages, jsonSchema, maxRetries = 0, retryDelayMs = 500, signal } = options;
@@ -134,6 +152,7 @@ export class LlmService {
         retryDelayMs,
         jobId,
         signal,
+        observer,
       });
 
       if (result.success) {
@@ -312,6 +331,7 @@ export class LlmService {
     label: string,
     client: { callJson(options: LlmRequestOptions<unknown>): Promise<{ text: string }> },
     options: LlmRequestOptions<T>,
+    observer: LlmTraceObserver | undefined,
   ): Promise<LlmResponse<T>> {
     const { maxRetries = 0, retryDelayMs = 500, signal, jobId } = options;
 
@@ -330,6 +350,7 @@ export class LlmService {
           ...options,
           signal,
         });
+        observer?.output(result.text);
         const parsed = parseJsonContent<T>(result.text, jobId);
         return { success: true, data: parsed };
       } catch (error) {
@@ -361,6 +382,7 @@ export class LlmService {
     retryDelayMs: number;
     jobId?: string;
     signal?: AbortSignal;
+    observer?: LlmTraceObserver;
   }): Promise<LlmResponse<T>> {
     const { mode, model: rawModel, messages, jsonSchema, maxRetries, retryDelayMs, signal } = args;
     const jobId = args.jobId;
@@ -409,6 +431,7 @@ export class LlmService {
         }
 
         const data = await response.json();
+        args.observer?.response(data);
         if (this.provider === "gemini") {
           await recordGeminiResponse({ model, baseUrl: this.baseUrl, payload: data, jobId });
         }
@@ -418,6 +441,7 @@ export class LlmService {
           throw new Error(EMPTY_RESPONSE_ERROR);
         }
 
+        args.observer?.output(content);
         const parsed = parseJsonContent<T>(content, jobId);
         return { success: true, data: parsed };
       } catch (error) {

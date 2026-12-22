@@ -41,6 +41,10 @@ export interface Env {
   OPENROUTER_API_KEY?: string;
   ANTHROPIC_API_KEY?: string;
   ATLASCLOUD_API_KEY?: string;
+  LANGFUSE_PUBLIC_KEY?: string;
+  LANGFUSE_SECRET_KEY?: string;
+  LANGFUSE_BASE_URL?: string;
+  LANGFUSE_CAPTURE_CONTENT?: string;
   GMAIL_OAUTH_CLIENT_ID?: string;
   GMAIL_OAUTH_CLIENT_SECRET?: string;
   GMAIL_OAUTH_REDIRECT_URI?: string;

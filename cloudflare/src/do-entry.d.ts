@@ -5,6 +5,7 @@ declare module "*do-entry.mjs" {
     backupR2Bucket?: R2Bucket | null;
     env?: Record<string, unknown>;
     port?: number;
+    waitUntil?: (task: Promise<unknown>) => void;
     remoteRenderPdf?: (body: string, requestId?: string) => Promise<Uint8Array>;
     remoteWarmPdf?: () => Promise<void>;
     remoteCareersSite?: {

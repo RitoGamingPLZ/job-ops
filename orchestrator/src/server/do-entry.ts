@@ -30,6 +30,7 @@ import {
 } from "./extractors/remote-container-runner";
 import { R2BlobStore, type R2BucketLike, setBlobStore } from "./infra/blob-store";
 import { setBackupBlobStore } from "./services/backup/index";
+import { setLlmTraceBackgroundKeeper } from "./services/llm/tracing";
 import {
   handleDurableObjectTaskDone,
   type OnTaskDonePayload,
@@ -88,6 +89,8 @@ export interface DurableObjectExpressServerOptions {
   remoteRunContainerExtractor?: RemoteContainerExtractorRunner;
   remoteCareersSite?: RemoteCareersSiteRunner;
   remoteApply?: ApplyRunner;
+  /** `ctx.waitUntil`, so optional LLM trace sends finish without holding up responses. */
+  waitUntil?: (task: Promise<unknown>) => void;
   /** Runs an MCP tool's API call through this same server. */
   internalDispatch?: InternalDispatcher;
 }
@@ -120,6 +123,7 @@ export function createDurableObjectExpressServer(
   setRemoteContainerExtractorRunner(options.remoteRunContainerExtractor ?? null);
   setRemoteCareersSiteRunner(options.remoteCareersSite ?? null);
   setRemoteApplyRunner(options.remoteApply ?? null);
+  setLlmTraceBackgroundKeeper(options.waitUntil ?? null);
   setInternalDispatcher(options.internalDispatch ?? null);
   setDb(createDurableObjectDrizzleDb(options.storage));
 

@@ -26,6 +26,7 @@ import { GeminiCliClient } from "@server/services/llm/gemini-cli/client";
 import { strategies } from "@server/services/llm/providers";
 import { resolveGlmChatCompletionsUrl } from "@server/services/llm/providers/glm";
 import { resolveOpenAiCompatibleChatCompletionsUrl } from "@server/services/llm/providers/openai-compatible";
+import { type LlmTraceObserver, traceLlmCall } from "@server/services/llm/tracing";
 import type { JsonSchemaDefinition } from "@server/services/llm/types";
 import { resolveLlmRuntimeSettings } from "@server/services/modelSelection";
 import { normalizeResumeV5Document } from "@server/services/resume-document/document";
@@ -1188,6 +1189,7 @@ async function extractWithOpenAi(args: {
   dataBase64: string;
   documentText?: string | null;
   requestId: string | undefined;
+  observer?: LlmTraceObserver;
 }): Promise<string> {
   const url = joinUrl(args.baseUrl || strategies.openai.defaultBaseUrl, "/v1/responses");
   const response = await fetch(url, {
@@ -1245,6 +1247,7 @@ async function extractWithOpenAi(args: {
   }
 
   const payload = await response.json();
+  args.observer?.response(payload);
   const text = strategies.openai.extractText(payload)?.trim() || null;
   if (!text) {
     throw upstreamError("OpenAI returned an empty response for resume import.");
@@ -1261,6 +1264,7 @@ async function extractWithOpenRouter(args: {
   dataBase64: string;
   documentText?: string | null;
   requestId: string | undefined;
+  observer?: LlmTraceObserver;
 }): Promise<string> {
   const url = joinUrl(
     args.baseUrl || strategies.openrouter.defaultBaseUrl,
@@ -1349,6 +1353,7 @@ async function extractWithOpenRouter(args: {
     }
 
     const payload = await response.json();
+    args.observer?.response(payload);
     const text = strategies.openrouter.extractText(payload)?.trim() || null;
     if (!text) {
       throw upstreamError("OpenRouter returned an empty response for resume import.");
@@ -1368,6 +1373,7 @@ async function extractWithAnthropic(args: {
   documentText?: string | null;
   fileName: string;
   requestId: string | undefined;
+  observer?: LlmTraceObserver;
 }): Promise<string> {
   const url = joinUrl(args.baseUrl || strategies.anthropic.defaultBaseUrl, "/v1/messages");
   const response = await fetch(url, {
@@ -1421,6 +1427,7 @@ async function extractWithAnthropic(args: {
   }
 
   const payload = await response.json();
+  args.observer?.response(payload);
   const text = strategies.anthropic.extractText(payload)?.trim() || null;
   if (!text) {
     throw upstreamError("Anthropic returned an empty response for resume import.");
@@ -1437,6 +1444,7 @@ async function extractWithGemini(args: {
   documentText?: string | null;
   fileName: string;
   requestId: string | undefined;
+  observer?: LlmTraceObserver;
 }): Promise<string> {
   const model = normalizeGeminiModelName(args.model);
   const baseUrl = args.baseUrl || strategies.gemini.defaultBaseUrl;
@@ -1491,6 +1499,7 @@ async function extractWithGemini(args: {
   }
 
   const payload = await response.json();
+  args.observer?.response(payload);
   await recordGeminiResponse({ model, baseUrl, payload });
   const text = strategies.gemini.extractText(payload)?.trim() || null;
   if (!text) {
@@ -1508,6 +1517,7 @@ async function extractWithTextChatCompletions(args: {
   fileName: string;
   documentText: string;
   requestId: string | undefined;
+  observer?: LlmTraceObserver;
 }): Promise<string> {
   const baseUrl = args.baseUrl || strategies[args.provider].defaultBaseUrl;
   const url =
@@ -1548,6 +1558,7 @@ async function extractWithTextChatCompletions(args: {
   }
 
   const payload = await response.json();
+  args.observer?.response(payload);
   const text = strategies[args.provider].extractText(payload)?.trim() || null;
   if (!text) {
     throw upstreamError(`${args.provider} returned an empty response for resume import.`);
@@ -1666,7 +1677,39 @@ async function extractWithCodex(args: {
   }
 }
 
-async function extractResumeFromProvider(args: {
+/** Traces the resume import prompt, which goes to providers directly rather than via LlmService. */
+async function extractResumeFromProvider(
+  args: Parameters<typeof requestResumeExtraction>[0],
+): Promise<string> {
+  let failure: unknown;
+  const result = await traceLlmCall<string>(
+    {
+      name: "design_resume_import",
+      provider: args.provider,
+      model: args.model,
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        // An uploaded file sent as-is is never captured, only the text extracted from it.
+        { role: "user", content: args.documentText || `[Attached file: ${args.mediaType}]` },
+      ],
+    },
+    async (observer) => {
+      try {
+        const data = await requestResumeExtraction({ ...args, observer });
+        observer?.output(data);
+        return { success: true, data };
+      } catch (error) {
+        failure = error;
+        return { success: false, error: getErrorMessage(error) };
+      }
+    },
+  );
+  // Rethrow the original error: callers act on its status and type.
+  if (!result.success) throw failure;
+  return result.data;
+}
+
+async function requestResumeExtraction(args: {
   provider: SupportedRuntimeProvider;
   apiKey: string;
   baseUrl: string | null;
@@ -1676,6 +1719,7 @@ async function extractResumeFromProvider(args: {
   dataBase64: string;
   documentText?: string | null;
   requestId: string | undefined;
+  observer?: LlmTraceObserver;
 }): Promise<string> {
   if (
     args.provider === "gemini_cli" ||
