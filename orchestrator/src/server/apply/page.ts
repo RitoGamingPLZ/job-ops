@@ -12,7 +12,7 @@ export interface ApplyPage {
   /** Visible fields, controls to move on, and anything that needs a person (CAPTCHA, login). */
   snapshot(): Promise<FormSnapshot>;
   /** Text, select, combobox, radio, date: choose or type `value`. */
-  fill(field: SnapshotField, value: string): Promise<void>;
+  fill(field: SnapshotField, value: string, placeHints?: string[]): Promise<void>;
   setChecked(field: SnapshotField, checked: boolean): Promise<void>;
   /** Whether a typed or selected value is still there. Sites overwrite fields after a resume upload. */
   holds(field: SnapshotField, value: string): Promise<boolean>;

@@ -302,26 +302,43 @@ export async function runPipeline(
   tenantState.attemptedChallengeSearchStates.clear();
   tenantState.skippedChallengeSearchStates.clear();
   resetProgress();
-  const locationIntent = await resolveLocationIntent(config);
-  const mergedConfig = { ...DEFAULT_CONFIG, ...config, locationIntent };
-  const configSnapshot = {
-    topN: mergedConfig.topN,
-    minSuitabilityScore: mergedConfig.minSuitabilityScore,
-    sources: mergedConfig.sources,
-    locationIntent,
-  } as const;
+  const prepareRun = async () => {
+    const locationIntent = await resolveLocationIntent(config);
+    const mergedConfig = { ...DEFAULT_CONFIG, ...config, locationIntent };
+    const configSnapshot = {
+      topN: mergedConfig.topN,
+      minSuitabilityScore: mergedConfig.minSuitabilityScore,
+      sources: mergedConfig.sources,
+      locationIntent,
+    } as const;
 
-  let savedDetails: PipelineRunSavedDetails | null = null;
-  try {
-    savedDetails = await buildPipelineRunSavedDetails(mergedConfig);
-  } catch (error) {
-    logger.warn("Failed to capture pipeline run settings snapshot", { error });
-  }
+    let savedDetails: PipelineRunSavedDetails | null = null;
+    try {
+      savedDetails = await buildPipelineRunSavedDetails(mergedConfig);
+    } catch (error) {
+      logger.warn("Failed to capture pipeline run settings snapshot", { error });
+    }
 
-  const pipelineRun = await pipelineRepo.createPipelineRun({
-    configSnapshot,
-    savedDetails,
-  });
+    const pipelineRun = await pipelineRepo.createPipelineRun({
+      configSnapshot,
+      savedDetails,
+    });
+    return { locationIntent, mergedConfig, savedDetails, pipelineRun };
+  };
+  // Until the run exists its own cleanup cannot run, so a failure here must free the workspace.
+  const { locationIntent, mergedConfig, savedDetails, pipelineRun } = await prepareRun().catch(
+    async (error: unknown) => {
+      tenantState.isRunning = false;
+      tenantState.activePipelineRunId = null;
+      if (options?.hostedUsageReservationId) {
+        await settleHostedUsageReservation({
+          reservationId: options.hostedUsageReservationId,
+          usedUnits: 0,
+        });
+      }
+      throw error;
+    },
+  );
   tenantState.activePipelineRunId = pipelineRun.id;
 
   return runWithRequestContext({ pipelineRunId: pipelineRun.id }, async () => {

@@ -102,3 +102,26 @@ describe("profile values", () => {
     ).toEqual({ kind: "missing", reason: "no_option" });
   });
 });
+
+describe("place search values", () => {
+  it("carries the profile's region and country with the city", () => {
+    const values = {
+      profile: {
+        "basics.location.city": "London",
+        "basics.location.countryCode": "GB",
+      },
+      answers: [],
+      documents: {},
+    };
+    const field = {
+      key: "f:2",
+      label: "Location",
+      control: "combobox" as const,
+      required: true,
+      locator: { css: "x" },
+    };
+    expect(
+      resolveSource({ kind: "profile", path: "basics.location.city" }, field, values),
+    ).toMatchObject({ placeHints: expect.arrayContaining(["GB", "United Kingdom"]) });
+  });
+});
