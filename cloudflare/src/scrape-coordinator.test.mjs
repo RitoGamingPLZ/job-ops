@@ -657,8 +657,12 @@ test("per-source scrapers start small, run the lean extractor worker and idle br
   const scrape = () => new Request("http://scraper/scrape", { method: "POST", body: "{}" });
   const extractor = makeContainerDO({}, { name: "extractor-jobspy-2" });
   await extractor.instance.fetch(scrape());
-  assert.equal(extractor.starts[0].instance, "basic");
+  const { vcpu, memoryMib, diskMb } = extractor.starts[0].instance;
+  assert.deepEqual([vcpu, memoryMib], [0.25, 1024]);
+  // The image does not fit on the 4 GB disk of "basic".
+  assert.equal(diskMb, 8000);
   assert.equal(extractor.starts[0].entrypoint.at(-1), "src/server/extractor-worker.ts");
+  assert.ok(extractor.starts[0].entrypoint.includes("--chdir=/app/orchestrator"));
   assert.deepEqual(extractor.timeoutCalls, [60_000]);
 
   const pdf = makeContainerDO({}, { name: "pdf-render" });

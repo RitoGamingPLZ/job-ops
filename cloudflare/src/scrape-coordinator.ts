@@ -1270,7 +1270,16 @@ const CONTAINER_INACTIVITY_TIMEOUT_MS = 5 * 60_000;
 // Memory is billed while a container idles. A search asks for its terms back to back, so a short
 // tail keeps the container warm through a run without paying for minutes of nothing afterwards.
 const EXTRACTOR_INACTIVITY_TIMEOUT_MS = 60_000;
-const EXTRACTOR_WORKER_ENTRYPOINT = ["node", "--import", "tsx", "src/server/extractor-worker.ts"];
+// Runs from source, so it has to start in the orchestrator directory to find tsx and the tsconfig
+// path aliases. Set here because the container API docs do not promise the image's WORKDIR.
+const EXTRACTOR_WORKER_ENTRYPOINT = [
+  "env",
+  "--chdir=/app/orchestrator",
+  "node",
+  "--import",
+  "tsx",
+  "src/server/extractor-worker.ts",
+];
 const CONTAINER_READY_POLL_MS = 200;
 const CONTAINER_READY_PROBE_TIMEOUT_MS = 1_500;
 const PDF_WORKER_ENTRYPOINT = ["node", "/app/orchestrator/dist/pdf-worker/pdf-worker.mjs"];
@@ -1308,9 +1317,13 @@ function isApplyRequest(request: Request): boolean {
 }
 
 /**
- * The pipeline's per-source scrapers (`extractor-<manifest>-<slot>`). Each runs one search at a
- * time in a lean worker, so "basic" (1/4 vCPU, 1 GiB) holds Node plus the Python scraper.
+ * The CPU and memory of "basic", which hold the lean worker plus the Python scraper, with the disk
+ * of "standard-1": an image must fit on its instance's disk, and ours unpacks to about 4.6 GB (over
+ * half of it Camoufox), more than the 4 GB of "basic".
  */
+const EXTRACTOR_INSTANCE = { vcpu: 0.25, memoryMib: 1024, diskMb: 8000 };
+
+/** The pipeline's per-source scrapers (`extractor-<manifest>-<slot>`), one search each at a time. */
 function isExtractorContainer(name: string | undefined): boolean {
   return name?.startsWith("extractor-") === true;
 }
@@ -1407,7 +1420,7 @@ export class ScraperContainer extends DurableObject<Env> {
             : isCareersSiteRequest(request)
               ? { instance: "standard-1", entrypoint: CAREERS_WORKER_ENTRYPOINT }
               : isExtractorContainer(this.ctx.id?.name)
-                ? { instance: "basic", entrypoint: EXTRACTOR_WORKER_ENTRYPOINT }
+                ? { instance: EXTRACTOR_INSTANCE, entrypoint: EXTRACTOR_WORKER_ENTRYPOINT }
                 : {}),
         env: {
           NODE_ENV: this.env.NODE_ENV ?? "production",

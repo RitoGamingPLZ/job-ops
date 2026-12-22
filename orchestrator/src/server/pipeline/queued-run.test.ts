@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSqliteTestDb } from "../testing/sqlite-test-db";
 
 const discovery = vi.hoisted(() => ({ finish: [] as Array<() => void> }));
+const settle = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("@server/services/hosted-usage", () => ({ settleHostedUsageReservation: settle }));
 
 vi.mock("../repositories/pipeline", async () => {
   const { createPipelineRepoMock } = await import("./testing/mocks");
@@ -116,5 +118,26 @@ describe("queued searches", () => {
     expect((await third).success).toBe(true);
     expect(steps.discoverJobsStep).toHaveBeenCalledTimes(2);
     expect(pipeline.getActivePipelineCount()).toBe(0);
+  });
+
+  it("charges a search that ran and refunds one cancelled while waiting, once each", async () => {
+    const { pipeline } = await load();
+    const run = (tenantId: string) =>
+      as(tenantId, () =>
+        pipeline.runPipeline({ sources: [] }, { hostedUsageReservationId: `usage-${tenantId}` }),
+      );
+    const first = run("tenant-a");
+    const second = run("tenant-b");
+
+    as("tenant-b", () => pipeline.requestPipelineCancel());
+    await second;
+    expect(settle.mock.calls).toEqual([[{ reservationId: "usage-tenant-b", usedUnits: 0 }]]);
+
+    await vi.waitFor(() => expect(discovery.finish).toHaveLength(1));
+    discovery.finish[0]?.();
+    await first;
+    expect(settle.mock.calls.slice(1)).toEqual([
+      [{ reservationId: "usage-tenant-a", usedUnits: 1 }],
+    ]);
   });
 });

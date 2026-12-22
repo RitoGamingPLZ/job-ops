@@ -152,9 +152,10 @@ export async function restoreQueuedPipelineRuns(now = new Date()): Promise<void>
         const queued = await loadQueuedRun();
         // Removed first, so a run that cannot be restored is not retried on every boot.
         await clearQueuedRun();
-        if (!queued || getPipelineStatus().isRunning) return;
+        if (!queued) return;
         const reservationId = queued.hostedUsageReservationId;
         try {
+          if (getPipelineStatus().isRunning) throw new Error("Another search is already running");
           if (now.getTime() - Date.parse(queued.queuedAt) > QUEUED_RUN_MAX_AGE_MS) {
             throw new Error("Queued search expired");
           }

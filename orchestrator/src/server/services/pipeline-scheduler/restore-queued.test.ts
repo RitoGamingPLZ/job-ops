@@ -4,12 +4,17 @@ import { useSqliteTestDb } from "../../testing/sqlite-test-db";
 
 const launched = vi.hoisted(() => vi.fn());
 const refunded = vi.hoisted(() => vi.fn());
+const isRunning = vi.hoisted(() => vi.fn(() => false));
 
 vi.mock("./run-request", () => ({
   launchPipeline: launched,
   runPipelineSchema: { parse: (value: unknown) => value },
   startRequestedPipeline: vi.fn(),
   validateRequestedPipeline: vi.fn(async () => ({ selectedCountry: "canada" })),
+}));
+vi.mock("@server/pipeline/index", () => ({
+  getActivePipelineCount: vi.fn(() => 0),
+  getPipelineStatus: () => ({ isRunning: isRunning() }),
 }));
 vi.mock("@server/services/hosted-usage", () => ({ refundHostedUsageReservation: refunded }));
 vi.mock("@server/services/server-credentials", () => ({ ensureUserHasLlmAccess: vi.fn() }));
@@ -78,4 +83,19 @@ it("drops and refunds a search that waited too long", async () => {
 
   expect(launched).not.toHaveBeenCalled();
   expect(refunded).toHaveBeenCalledWith("reservation-old");
+});
+
+it("refunds a waiting search when its owner already started another", async () => {
+  const storage = await import("./storage");
+  const { restoreQueuedPipelineRuns } = await import("./index");
+  const { runWithRequestContext } = await import("@infra/request-context");
+  await runWithRequestContext({ tenantId: "a", userId: "alice" }, () =>
+    storage.saveQueuedRun({ config: {}, hostedUsageReservationId: "reservation-waiting" }),
+  );
+  isRunning.mockReturnValueOnce(true);
+
+  await restoreQueuedPipelineRuns();
+
+  expect(launched).not.toHaveBeenCalled();
+  expect(refunded).toHaveBeenCalledWith("reservation-waiting");
 });
