@@ -46,7 +46,18 @@ export const ACTION_PRICE_MILLS: Record<HostedUsageAction, number> = {
   ghostwriter: 50,
   pdf_export: 5,
   application: 200,
+  own_key_ai: 0,
 };
+
+/** AI uses that cost nothing when they run on the account's own key. */
+export const OWN_KEY_FREE_ACTIONS: ReadonlySet<HostedUsageAction> = new Set([
+  "job_score",
+  "tailoring",
+  "ghostwriter",
+]);
+
+/** Free uses still run on our server, so an account gets this many a month, on any plan. */
+export const OWN_KEY_AI_MONTHLY_LIMIT = 5_000;
 
 /**
  * Uses a plan allows a set number of times a month, whatever credit is left. A full search scores

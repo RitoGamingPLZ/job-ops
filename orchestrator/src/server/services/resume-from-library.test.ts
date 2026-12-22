@@ -231,6 +231,7 @@ describe("generateResumeFromLibrary", () => {
     expect(mocks.callJson).toHaveBeenCalledOnce();
     expect(mocks.usage).toHaveBeenCalledExactlyOnceWith({
       action: "tailoring",
+      purpose: "tailoring",
     });
     const prompt = mocks.callJson.mock.calls[0][0].messages[1].content;
     const totalPromptBytes = mocks.callJson.mock.calls[0][0].messages.reduce(

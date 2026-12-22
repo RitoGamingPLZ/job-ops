@@ -230,7 +230,7 @@ export const COWORK_RESPONSE_SCHEMA = schema(
 );
 
 export async function extractExperienceBullets(text: string): Promise<ExperienceBulletInput[]> {
-  return withHostedUsageReservation({ action: "tailoring" }, async () => ({
+  return withHostedUsageReservation({ action: "tailoring", purpose: "tailoring" }, async () => ({
     result: await extractExperienceBulletsImpl(text),
     usedUnits: 1,
   }));
@@ -289,7 +289,7 @@ export async function rankExperienceBullets(jobDescription: string): Promise<Ran
   const bullets = await listExperienceBullets();
   if (!bullets.length) return [];
   const description = jobDescription.slice(0, 20000);
-  return withHostedUsageReservation({ action: "tailoring" }, async () => ({
+  return withHostedUsageReservation({ action: "tailoring", purpose: "tailoring" }, async () => ({
     result: await rankExperienceBulletsImpl(
       description,
       selectLibraryBullets(bullets, description, 200),

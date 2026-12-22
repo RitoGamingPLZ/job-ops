@@ -297,6 +297,20 @@ async function resolveOperatorLlmRuntimeSettings(
   };
 }
 
+/** True when a call for this purpose would be paid by the account's own saved AI key. */
+export async function runsOnOwnKey(purpose: LlmModelPurpose): Promise<boolean> {
+  if (getJobOpsAppConfig().appMode === "hosted") {
+    if ((await getCurrentAccountEntitlements()).platformAiIncluded) return false;
+  } else if (await isOperatorContext()) {
+    return false;
+  }
+  const overrides = await settingsRepo.getAllSettings();
+  const purposeKey = isLlmPurpose(purpose)
+    ? readPurposeApiKeys(overrides.llmPurposeApiKeys)[purpose]
+    : null;
+  return Boolean(purposeKey?.trim() || overrides.llmApiKey?.trim());
+}
+
 export async function createConfiguredLlmService(
   purpose: LlmModelPurpose = "default",
 ): Promise<LlmService> {

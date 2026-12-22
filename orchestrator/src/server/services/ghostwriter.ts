@@ -178,7 +178,7 @@ async function reserveGhostwriterUsageForThread(
     throw conflict("A chat generation is already running for this thread");
   }
 
-  const usage = await reserveHostedUsage({ action: "ghostwriter" });
+  const usage = await reserveHostedUsage({ action: "ghostwriter", purpose: "tailoring" });
   return { reservationId: usage.reservation?.id ?? null };
 }
 

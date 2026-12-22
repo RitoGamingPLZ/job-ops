@@ -179,8 +179,16 @@ describe("cowork AI", () => {
     await extractExperienceBullets("text");
     await rankExperienceBullets("job");
     expect(reserve).toHaveBeenCalledTimes(2);
-    expect(reserve).toHaveBeenNthCalledWith(1, { action: "tailoring" }, expect.any(Function));
-    expect(reserve).toHaveBeenNthCalledWith(2, { action: "tailoring" }, expect.any(Function));
+    expect(reserve).toHaveBeenNthCalledWith(
+      1,
+      { action: "tailoring", purpose: "tailoring" },
+      expect.any(Function),
+    );
+    expect(reserve).toHaveBeenNthCalledWith(
+      2,
+      { action: "tailoring", purpose: "tailoring" },
+      expect.any(Function),
+    );
     callJson.mockClear();
     reserve.mockRejectedValueOnce(new Error("quota exceeded"));
     await expect(extractExperienceBullets("text")).rejects.toThrow("quota exceeded");

@@ -462,6 +462,7 @@ describe("ghostwriter service", () => {
     ).toEqual([{ role: "assistant", content: "Draft response" }]);
     expect(mocks.hostedUsage.reserveHostedUsage).toHaveBeenCalledWith({
       action: "ghostwriter",
+      purpose: "tailoring",
     });
     expect(mocks.hostedUsage.settleHostedUsageReservation).toHaveBeenCalledWith({
       reservationId: "usage-reservation-1",

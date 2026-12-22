@@ -165,7 +165,7 @@ describe("importDesignResumeFromFile", () => {
       }),
     ).rejects.toMatchObject({ status: 422, message: "Monthly usage quota exceeded" });
     expect(usage.withHostedUsageReservation).toHaveBeenCalledExactlyOnceWith(
-      { action: "tailoring" },
+      { action: "tailoring", purpose: "default" },
       expect.any(Function),
     );
     expect(fetch).not.toHaveBeenCalled();

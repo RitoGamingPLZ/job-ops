@@ -8,6 +8,8 @@ import {
   type AccountPlan,
   ACTION_PRICE_MILLS,
   HOSTED_USAGE_ACTIONS,
+  OWN_KEY_AI_MONTHLY_LIMIT,
+  OWN_KEY_FREE_ACTIONS,
   type HostedUsageAction,
   type HostedUsageActionSummary,
   type HostedUsageSummary,
@@ -17,6 +19,7 @@ import {
 import { and, eq, lt } from "drizzle-orm";
 import { getEntitlementsFor } from "./account-entitlements";
 import { billedLocalAccount } from "./billed-account";
+import { type LlmModelPurpose, runsOnOwnKey } from "./modelSelection";
 import { QUOTA_MESSAGE } from "./quota-error";
 
 const { hostedUsageCounters, hostedUsageReservations } = schema;
@@ -65,6 +68,16 @@ export type HostedUsageReservationWorkResult<T> = {
   result: T;
   usedUnits?: number;
 };
+
+/** The action to record: AI that runs on the account's own key is counted as free. */
+async function billedAction(args: {
+  action: HostedUsageAction;
+  purpose?: LlmModelPurpose;
+}): Promise<HostedUsageAction> {
+  return args.purpose && OWN_KEY_FREE_ACTIONS.has(args.action) && (await runsOnOwnKey(args.purpose))
+    ? "own_key_ai"
+    : args.action;
+}
 
 function quotasEnabled(): boolean {
   return getJobOpsAppConfig().capabilities.quotas;
@@ -286,6 +299,31 @@ function periodCounters(tx: UsageTransaction, scope: UsageScope, period: string)
     .all();
 }
 
+function assertOwnKeyAllowance(args: {
+  counter: UsageCounterRow;
+  period: string;
+  requestedUnits: number;
+}): AllowanceSnapshot {
+  const { usedUnits, reservedUnits } = args.counter;
+  const left = Math.max(0, OWN_KEY_AI_MONTHLY_LIMIT - usedUnits - reservedUnits);
+  if (args.requestedUnits > left) {
+    throw unprocessableEntity(
+      `This month's ${OWN_KEY_AI_MONTHLY_LIMIT} AI uses on your own key are used up.`,
+      { action: "own_key_ai", period: args.period, requested: args.requestedUnits },
+    );
+  }
+  return {
+    quotasEnabled: true,
+    action: "own_key_ai",
+    period: args.period,
+    requestedUnits: args.requestedUnits,
+    limitUnits: OWN_KEY_AI_MONTHLY_LIMIT,
+    usedUnits,
+    reservedUnits,
+    availableUnits: left,
+  };
+}
+
 function assertAllowance(args: {
   tx: UsageTransaction;
   scope: UsageScope;
@@ -298,6 +336,7 @@ function assertAllowance(args: {
 }): AllowanceSnapshot {
   const price = ACTION_PRICE_MILLS[args.action];
   const left = args.creditMills - spentMills(periodCounters(args.tx, args.scope, args.period));
+  if (args.action === "own_key_ai") return assertOwnKeyAllowance(args);
   const snapshot: AllowanceSnapshot = {
     quotasEnabled: true,
     action: args.action,
@@ -372,7 +411,9 @@ function releaseStaleReservations(tx: UsageTransaction, scope: UsageScope, perio
 
 /** How many of one action the whole credit buys, kept on the counter for reference. */
 const unitsBought = (creditMills: number, action: HostedUsageAction) =>
-  Math.floor(creditMills / ACTION_PRICE_MILLS[action]);
+  action === "own_key_ai"
+    ? OWN_KEY_AI_MONTHLY_LIMIT
+    : Math.floor(creditMills / ACTION_PRICE_MILLS[action]);
 
 function getReservationById(
   tx: UsageTransaction,
@@ -487,7 +528,12 @@ export async function getHostedUsageSummary(now: Date = new Date()): Promise<Hos
       limitUnits,
       availableUnits: Math.min(
         allowed,
-        Math.max(0, Math.floor((creditMills - spentMills(rows)) / ACTION_PRICE_MILLS[action])),
+        Math.max(
+          0,
+          action === "own_key_ai"
+            ? limitUnits - usedUnits - reservedUnits
+            : Math.floor((creditMills - spentMills(rows)) / ACTION_PRICE_MILLS[action]),
+        ),
       ),
     };
   });
@@ -505,6 +551,8 @@ export async function getHostedUsageSummary(now: Date = new Date()): Promise<Hos
 
 type HostedUsageArgs = {
   action: HostedUsageAction;
+  /** The AI purpose of the work, so a call on the account's own key is not charged. */
+  purpose?: LlmModelPurpose;
   units?: number;
   now?: Date;
 };
@@ -557,14 +605,16 @@ export function consumeHostedUsage(args: HostedUsageArgs): Promise<AllowanceSnap
   return checkHostedUsageAllowance(args, true);
 }
 
-export async function reserveHostedUsage(args: {
+export async function reserveHostedUsage(request: {
   action: HostedUsageAction;
+  purpose?: LlmModelPurpose;
   units?: number;
   idempotencyKey?: string | null;
   now?: Date;
 }): Promise<HostedUsageReservationResult> {
-  const units = assertPositiveUnits(args.units ?? 1);
+  const units = assertPositiveUnits(request.units ?? 1);
   const scope = await resolveUsageScope();
+  const args = scope ? { ...request, action: await billedAction(request) } : request;
   if (!scope) {
     return {
       allowance: noOpAllowance(args.action, units, args.now),
@@ -756,6 +806,7 @@ export async function refundHostedUsageReservation(
 export async function withHostedUsageReservation<T>(
   args: {
     action: HostedUsageAction;
+    purpose?: LlmModelPurpose;
     units?: number;
     idempotencyKey?: string | null;
     now?: Date;

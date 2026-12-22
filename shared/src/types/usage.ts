@@ -6,6 +6,8 @@ export const HOSTED_USAGE_ACTIONS = [
   "pdf_export",
   "application",
   "job_score",
+  /** Scoring, tailoring or Ghostwriter that ran on the account's own AI key: free, but counted. */
+  "own_key_ai",
 ] as const;
 
 export type HostedUsageAction = (typeof HOSTED_USAGE_ACTIONS)[number];

@@ -357,7 +357,7 @@ export async function generateResumeFromLibrary(
     createConfiguredLlmService("tailoring"),
     resolveLlmModel("tailoring"),
   ]);
-  return withHostedUsageReservation({ action: "tailoring" }, async () => {
+  return withHostedUsageReservation({ action: "tailoring", purpose: "tailoring" }, async () => {
     const response = await llm.callJson<unknown>({
       model,
       jobId: job.id,

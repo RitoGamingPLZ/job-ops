@@ -94,7 +94,7 @@ const MANUAL_JOB_SCHEMA: JsonSchemaDefinition = {
 export async function inferManualJobDetails(
   jobDescription: string,
 ): Promise<ManualJobInferenceResult> {
-  return withHostedUsageReservation({ action: "tailoring" }, async () => ({
+  return withHostedUsageReservation({ action: "tailoring", purpose: "default" }, async () => ({
     result: await inferManualJobDetailsImpl(jobDescription),
     usedUnits: 1,
   }));
