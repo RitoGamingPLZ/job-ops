@@ -14,6 +14,8 @@ export interface ApplyPage {
   /** Text, select, combobox, radio, date: choose or type `value`. */
   fill(field: SnapshotField, value: string): Promise<void>;
   setChecked(field: SnapshotField, checked: boolean): Promise<void>;
+  /** Whether a typed or selected value is still there. Sites overwrite fields after a resume upload. */
+  holds(field: SnapshotField, value: string): Promise<boolean>;
   upload(field: SnapshotField, file: { name: string; bytes: Uint8Array }): Promise<void>;
   /** Click a next/submit control and wait for the page to settle. */
   advance(control: AdvanceControl): Promise<void>;

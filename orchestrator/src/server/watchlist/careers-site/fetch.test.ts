@@ -518,7 +518,7 @@ describe("loadPage", () => {
     expect(mocks.launch).toHaveBeenCalledTimes(1);
     expect(mocks.launch.mock.calls[0][0]).toMatchObject({
       headless: true,
-      executablePath: expect.stringContaining("chromium_headless_shell-151/"),
+      executablePath: expect.stringMatching(/chromium_headless_shell-151[\\/]/),
     });
     expect(page.waitForSelector).toHaveBeenCalledWith(".job", {
       state: "attached",

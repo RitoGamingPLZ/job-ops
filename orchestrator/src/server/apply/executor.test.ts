@@ -518,3 +518,49 @@ describe("executeApply cover letters", () => {
     expect(result.missingFields[0]).toMatchObject({ label: "Cover letter", reason: "no_document" });
   });
 });
+
+describe("filling reliably", () => {
+  it("does not treat a button with nothing to fill as a ready application", async () => {
+    const page = singlePage([]);
+    const result = await executeApply(input(page, { mode: "submit" }));
+    expect(result).toMatchObject({ status: "failed", reasonCode: "no_form_fields" });
+    expect(page.submitClicks).toBe(0);
+  });
+
+  it("uses a saved answer for the same question without a recipe or a model", async () => {
+    const page = singlePage([FIRST, AUTH]);
+    const answer = {
+      questionKey: questionKey(AUTH.label, AUTH.control, AUTH.options),
+      label: AUTH.label,
+      answer: "Yes",
+      askEveryTime: false,
+    };
+    const result = await executeApply(input(page, { values: { ...values, answers: [answer] } }));
+    expect(result.status).toBe("ready");
+    expect(page.values.get(AUTH.label)).toBe("Yes");
+    expect(result.reviewReasons).toContain("candidate_rule");
+    expect(result.patch?.steps[0].rules.map((rule) => rule.label)).toContain(AUTH.label);
+  });
+
+  it("puts back a value the site replaced, and gives up rather than send a wrong one", async () => {
+    const page = singlePage([FIRST, EMAIL, RESUME]);
+    const fill = page.fill.bind(page);
+    let overwritten = false;
+    page.fill = async (field, value) => {
+      await fill(field, value);
+      if (!overwritten && field.label === EMAIL.label) {
+        overwritten = true;
+        page.values.set(EMAIL.label, "parsed@resume.example");
+      }
+    };
+    expect((await executeApply(input(page))).status).toBe("ready");
+    expect(page.values.get(EMAIL.label)).toBe("ada@example.com");
+
+    const stubborn = singlePage([FIRST, EMAIL, RESUME]);
+    stubborn.holds = async (field) => field.label !== EMAIL.label;
+    expect(await executeApply(input(stubborn))).toMatchObject({
+      status: "failed",
+      reasonCode: "fill_failed",
+    });
+  });
+});
