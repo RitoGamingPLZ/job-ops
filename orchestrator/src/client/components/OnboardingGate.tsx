@@ -23,6 +23,7 @@ export const OnboardingGate: React.FC = () => {
       location.pathname === "/onboarding" ||
       location.pathname === "/sign-in" ||
       location.pathname === "/offline" ||
+      location.pathname === "/oauth/authorize" ||
       location.pathname.startsWith("/sso/callback/") ||
       location.pathname.startsWith("/invite/")
     ) {
@@ -55,6 +56,7 @@ export const OnboardingGate: React.FC = () => {
     location.pathname === "/onboarding" ||
     location.pathname === "/sign-in" ||
     location.pathname === "/offline" ||
+    location.pathname === "/oauth/authorize" ||
     location.pathname.startsWith("/sso/callback/") ||
     location.pathname.startsWith("/invite/")
   ) {

@@ -25,6 +25,8 @@ const { codexCallJsonMock, MockCodexClientClass } = vi.hoisted(() => {
 });
 
 vi.mock("@server/services/modelSelection", () => modelSelection);
+const usage = vi.hoisted(() => ({ withHostedUsageReservation: vi.fn() }));
+vi.mock("@server/services/hosted-usage", () => usage);
 vi.mock("./index", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./index")>()),
   ...designResumeService,
@@ -37,6 +39,7 @@ vi.mock("pdf-parse", () => ({
   default: vi.fn(),
 }));
 
+import { unprocessableEntity } from "@infra/errors";
 import pdfParse from "pdf-parse";
 import { makePdfParseResult } from "../../testing/pdf-parse";
 import { importDesignResumeFromFile } from "./import-file";
@@ -90,6 +93,9 @@ describe("importDesignResumeFromFile", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubGlobal("fetch", vi.fn());
+    usage.withHostedUsageReservation.mockImplementation(
+      async (_args: unknown, work: () => Promise<{ result: unknown }>) => (await work()).result,
+    );
     vi.mocked(pdfParse).mockResolvedValue(makePdfParseResult("Taylor Quinn\nSenior Engineer"));
     codexCallJsonMock.mockResolvedValue({
       text: JSON.stringify(buildDefaultResumeDocument()),
@@ -145,6 +151,24 @@ describe("importDesignResumeFromFile", () => {
     });
     expect(result.resumeJson.basics.name).toBe("Jordan Park");
     expect(result.resumeJson.sections.experience.items[0]?.website.inlineLink).toBe(true);
+  });
+
+  it("charges for reading a file with the model, and stops before it when out of credit", async () => {
+    usage.withHostedUsageReservation.mockRejectedValue(
+      unprocessableEntity("Monthly usage quota exceeded"),
+    );
+    await expect(
+      importDesignResumeFromFile({
+        fileName: "resume.docx",
+        mediaType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        dataBase64: await makeDocxBase64("Taylor Quinn"),
+      }),
+    ).rejects.toMatchObject({ status: 422, message: "Monthly usage quota exceeded" });
+    expect(usage.withHostedUsageReservation).toHaveBeenCalledExactlyOnceWith(
+      { action: "tailoring" },
+      expect.any(Function),
+    );
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("accepts data-wrapped Reactive Resume JSON exports", async () => {

@@ -67,6 +67,9 @@ describe("portable-migrations", () => {
         "0011",
         "0012",
         "0013",
+        "0014",
+        "0015",
+        "0016",
       ]);
       expect(first.skipped).toEqual([]);
       expect(first.total).toBe(PORTABLE_MIGRATIONS.length);
@@ -111,6 +114,9 @@ describe("portable-migrations", () => {
         "0011",
         "0012",
         "0013",
+        "0014",
+        "0015",
+        "0016",
       ]);
     } finally {
       sqlite.close();
@@ -138,6 +144,9 @@ describe("portable-migrations", () => {
         "0011",
         "0012",
         "0013",
+        "0014",
+        "0015",
+        "0016",
       ]);
       expect(first.skipped).toEqual([]);
 
@@ -164,6 +173,9 @@ describe("portable-migrations", () => {
         "0011",
         "0012",
         "0013",
+        "0014",
+        "0015",
+        "0016",
       ]);
     } finally {
       sqlite.close();
@@ -195,11 +207,46 @@ describe("portable-migrations", () => {
         "0011",
         "0012",
         "0013",
+        "0014",
+        "0015",
+        "0016",
       ]);
       expect(sqlite.prepare("SELECT id, status, posting_id FROM jobs ORDER BY id").all()).toEqual([
         { id: "j1", status: "applied", posting_id: null },
         { id: "j2", status: "ready", posting_id: null },
       ]);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("moves old usage to the new tables without tripping over accounts that are gone", () => {
+    const sqlite = new Database(":memory:");
+    try {
+      runPortableMigrations(
+        sqlite,
+        PORTABLE_MIGRATIONS.filter((migration) => migration.id < "0016"),
+      );
+      sqlite.pragma("foreign_keys = OFF");
+      sqlite.exec(`
+        INSERT INTO tenants (id, name, slug) VALUES ('t1', 'One', 'one');
+        INSERT INTO users (id, username) VALUES ('u1', 'ada');
+        INSERT INTO hosted_usage_counters (id, tenant_id, user_id, period, action, used_units, limit_units)
+          VALUES ('c1', 't1', 'u1', '2026-12', 'tailoring', 3, 10),
+                 ('c2', 't1', 'gone', '2026-12', 'tailoring', 3, 10);
+        INSERT INTO hosted_usage_reservations (id, tenant_id, user_id, period, action, reserved_units)
+          VALUES ('r1', 't1', 'u1', '2026-12', 'tailoring', 1),
+                 ('r2', 'gone', 'u1', '2026-12', 'tailoring', 1);`);
+      sqlite.pragma("foreign_keys = ON");
+      expect(runPortableMigrations(sqlite).applied).toEqual(["0016"]);
+      expect(sqlite.prepare("SELECT id, used_units FROM usage_counters").all()).toEqual([
+        { id: "c1", used_units: 3 },
+      ]);
+      expect(sqlite.prepare("SELECT id FROM usage_reservations").all()).toEqual([{ id: "r1" }]);
+      // Nothing is removed from the old tables.
+      expect(sqlite.prepare("SELECT count(*) n FROM hosted_usage_counters").get()).toEqual({
+        n: 2,
+      });
     } finally {
       sqlite.close();
     }

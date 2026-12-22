@@ -1,3 +1,4 @@
+import { isQuotaExceeded } from "@server/services/quota-error";
 import { logger } from "@infra/logger";
 import * as jobsRepo from "@server/repositories/jobs";
 import * as settingsRepo from "@server/repositories/settings";
@@ -27,7 +28,6 @@ export async function scoreJobsStep(args: {
   profile: Record<string, unknown>;
   scoringInstructions?: string;
   shouldCancel?: () => boolean;
-  hostedUsageReserved?: boolean;
 }): Promise<{ unprocessedJobs: Job[]; scoredJobs: ScoredJob[] }> {
   logger.info("Running scoring step");
   const unprocessedJobs = await jobsRepo.getUnscoredDiscoveredJobs();
@@ -50,6 +50,7 @@ export async function scoreJobsStep(args: {
   let completed = 0;
   let exceptional = 0;
   let failed = 0;
+  let outOfCredit = false;
   const scoringInstructions = args.scoringInstructions?.trim();
 
   await asyncPool({
@@ -59,23 +60,22 @@ export async function scoreJobsStep(args: {
     task: async (job) => {
       if (args.shouldCancel?.()) return;
 
-      const scoringResultPromise = args.hostedUsageReserved
-        ? scoreJobSuitability(
-            job,
-            args.profile,
-            scoringInstructions
-              ? { scoringInstructions, skipHostedUsage: true }
-              : { skipHostedUsage: true },
-          )
-        : scoringInstructions
-          ? scoreJobSuitability(job, args.profile, { scoringInstructions })
-          : scoreJobSuitability(job, args.profile);
+      if (outOfCredit) return;
+      const scoringResultPromise = scoringInstructions
+        ? scoreJobSuitability(job, args.profile, { scoringInstructions })
+        : scoreJobSuitability(job, args.profile);
       let scoringResult: Awaited<typeof scoringResultPromise>;
       try {
         scoringResult = await scoringResultPromise;
       } catch (error) {
         // Configuration errors still abort the pool — every remaining job
         // would fail the same way until the user fixes their settings.
+        // Out of monthly credit: the rest stay unscored and the run still completes.
+        if (isQuotaExceeded(error)) {
+          if (!outOfCredit) logger.warn("Monthly credit used up — leaving the rest unscored");
+          outOfCredit = true;
+          return;
+        }
         if (!(error instanceof ScoringUnavailableError)) throw error;
         failed += 1;
         completed += 1;

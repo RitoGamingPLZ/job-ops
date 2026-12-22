@@ -50,6 +50,12 @@ declare module "*do-entry.mjs" {
         signal?: AbortSignal;
       }): Promise<{ kind: string; [key: string]: unknown }>;
     };
+    internalDispatch?: (request: {
+      method: string;
+      path: string;
+      headers: Record<string, string>;
+      body?: string;
+    }) => Promise<{ status: number; contentType: string; body: Buffer }>;
     remoteApply?: {
       run(
         request: unknown,

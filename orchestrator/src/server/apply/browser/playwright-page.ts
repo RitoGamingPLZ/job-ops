@@ -3,7 +3,9 @@ import {
   type AdvanceControl,
   type FormSnapshot,
   matchOption,
+  normalizeLabel,
   type SnapshotField,
+  valueHeld,
 } from "../form-model";
 import type { ApplyPage } from "../page";
 import type { SuccessGuard } from "../types";
@@ -20,8 +22,13 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   txt: "text/plain",
 };
 
-function target(page: Page, field: { handle?: string; locator: SnapshotField["locator"] }) {
-  if (field.handle) return page.locator(field.handle);
+/** Options of the dropdown that is open. Native <select> choices have no role attribute. */
+const OPEN_OPTIONS = '[role="option"]:visible';
+const SUGGESTION_WAIT_MS = 5_000;
+
+async function target(page: Page, field: { handle?: string; locator: SnapshotField["locator"] }) {
+  // A re-rendered form loses our marks, so fall back to the stable locator.
+  if (field.handle && (await page.locator(field.handle).count())) return page.locator(field.handle);
   if ("css" in field.locator) return page.locator(`css=${field.locator.css}`);
   return page.getByRole(field.locator.role as never, { name: field.locator.name });
 }
@@ -77,7 +84,7 @@ export class PlaywrightApplyPage implements ApplyPage {
       try {
         await this.page.locator(field.handle).click({ timeout: 2_000 });
         await this.page.waitForTimeout(150);
-        options = (await this.page.getByRole("option").allInnerTexts())
+        options = (await this.page.locator(OPEN_OPTIONS).allInnerTexts())
           .map((text) => text.replace(/\s+/g, " ").trim())
           .filter(Boolean)
           .slice(0, 100);
@@ -91,31 +98,18 @@ export class PlaywrightApplyPage implements ApplyPage {
   }
 
   async fill(field: SnapshotField, value: string): Promise<void> {
-    const element = target(this.page, field);
+    const element = await target(this.page, field);
     switch (field.control) {
       case "select":
         await element
           .selectOption({ label: value }, { timeout: ACTION_TIMEOUT_MS })
           .catch(() => element.selectOption({ value }, { timeout: ACTION_TIMEOUT_MS }));
         return;
-      case "combobox": {
+      case "combobox":
         await element.click({ timeout: ACTION_TIMEOUT_MS });
         await element.pressSequentially(value, { delay: 15 });
-        try {
-          const shown = (await this.page.getByRole("option").allInnerTexts()).map((text) =>
-            text.replace(/\s+/g, " ").trim(),
-          );
-          const picked = matchOption(value, shown) ?? shown.find((text) => text === value) ?? value;
-          await this.page
-            .getByRole("option")
-            .filter({ hasText: picked })
-            .first()
-            .click({ timeout: 5_000 });
-        } catch {
-          await element.press("Enter");
-        }
+        await this.pickOption(value);
         return;
-      }
       case "radio": {
         const handle = field.optionHandles?.[value];
         if (!handle) throw new Error("radio option not found");
@@ -127,13 +121,57 @@ export class PlaywrightApplyPage implements ApplyPage {
     }
   }
 
+  /**
+   * Click the suggestion that means `value`, waiting for ones loaded as you type. Never presses
+   * Enter: in a form that can send it, and it reports success with nothing chosen.
+   */
+  private async pickOption(value: string): Promise<void> {
+    const options = this.page.locator(OPEN_OPTIONS);
+    const deadline = Date.now() + SUGGESTION_WAIT_MS;
+    const wanted = normalizeLabel(value);
+    do {
+      const shown = (await options.allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim());
+      const match = matchOption(value, shown);
+      // A place search answers "London" with "London, England, ..."; take the site's first such one.
+      const index = match
+        ? shown.indexOf(match)
+        : shown.findIndex((text) => normalizeLabel(text.split(",")[0]) === wanted);
+      if (index >= 0) {
+        await options.nth(index).click({ timeout: ACTION_TIMEOUT_MS });
+        return;
+      }
+      await this.page.waitForTimeout(200);
+    } while (Date.now() < deadline);
+    await this.page.keyboard.press("Escape").catch(() => undefined);
+    throw new Error("no matching option");
+  }
+
+  async holds(field: SnapshotField, value: string): Promise<boolean> {
+    const element = await target(this.page, field);
+    // A control that cannot be read (replaced by the site's own display) is not proof of loss.
+    const actual = await (
+      field.control === "select"
+        ? element.evaluate(
+            (node) => (node as HTMLSelectElement).selectedOptions[0]?.textContent ?? "",
+            undefined,
+            { timeout: 1_000 },
+          )
+        : element.inputValue({ timeout: 1_000 })
+    ).catch(() => null);
+    return actual === null || valueHeld(field.control, value, actual);
+  }
+
   async setChecked(field: SnapshotField, checked: boolean): Promise<void> {
-    await target(this.page, field).setChecked(checked, { force: true, timeout: ACTION_TIMEOUT_MS });
+    await (
+      await target(this.page, field)
+    ).setChecked(checked, { force: true, timeout: ACTION_TIMEOUT_MS });
   }
 
   async upload(field: SnapshotField, file: { name: string; bytes: Uint8Array }): Promise<void> {
     const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-    await target(this.page, field).setInputFiles(
+    await (
+      await target(this.page, field)
+    ).setInputFiles(
       {
         name: file.name,
         mimeType: MIME_BY_EXTENSION[extension] ?? "application/octet-stream",
@@ -141,12 +179,13 @@ export class PlaywrightApplyPage implements ApplyPage {
       },
       { timeout: ACTION_TIMEOUT_MS },
     );
+    // Let the site finish reading the file before anything else is typed.
+    await this.settle(1_000);
   }
 
   async advance(control: AdvanceControl): Promise<void> {
-    await target(this.page, { handle: control.handle, locator: control.locator }).click({
-      timeout: ACTION_TIMEOUT_MS,
-    });
+    const button = await target(this.page, control);
+    await button.click({ timeout: ACTION_TIMEOUT_MS });
     await this.settle(1_200);
   }
 

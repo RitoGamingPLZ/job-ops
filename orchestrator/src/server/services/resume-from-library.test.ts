@@ -243,6 +243,28 @@ describe("generateResumeFromLibrary", () => {
     expect(prompt).toContain("Direct");
     expect(base.basics.headline).not.toBe("Engineer");
   });
+  it("drops invented figures from rewrites, the summary and the headline", async () => {
+    selection.headline = "Engineer with 12 years";
+    selection.summary = "Builds software. Cut costs by 40%.";
+    selection.experience = [
+      { id: "role", intro: "Ran a team of 9.", lines: [{ id: "duty", text: "Built 30 services" }] },
+    ];
+    const doc = await generateResumeFromLibrary(base, createJob(), library);
+    expect(doc.summary.content).toBe("Builds software.");
+    expect(doc.basics.headline).toBe(base.basics.headline);
+    const role = doc.sections.experience.items.find((entry) => entry.position === "Engineer");
+    expect(getItemLines(role as never).map((line) => line.text)).toEqual(["Built software"]);
+    expect(role?.description).not.toContain("9");
+  });
+  it("keeps the skills the job names even when the model leaves them out", async () => {
+    selection.skills = [];
+    const doc = await generateResumeFromLibrary(
+      base,
+      createJob({ jobDescription: "We need strong Python skills." }),
+      library,
+    );
+    expect(doc.sections.skills.items.map((entry) => entry.keywords)).toEqual([["Python"]]);
+  });
   it("excludes library contacts entirely from the prompt", async () => {
     await generateResumeFromLibrary(base, createJob(), [
       ...library,

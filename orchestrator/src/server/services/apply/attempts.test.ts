@@ -697,6 +697,80 @@ describe("automated applications", () => {
     expect(requests.every((request) => request.mode === "fill")).toBe(true);
   });
 
+  it("always stops for the person when an agent started the application", async () => {
+    // Nothing else would ask for review: a run with no model and no new rules submits directly.
+    script = () => ok(result({ reviewReasons: [], usedRules: [], patch: null }));
+    const attempt = await runWithRequestContext(
+      { tenantId: "tenant_default", userId: "user-1", requestId: "req-1", viaAgent: true },
+      () => service.startApplication(jobId),
+    );
+    const row = await until(attempt.id, ["awaiting_approval"]);
+    expect(JSON.parse(row.reviewReasonsJson)).toEqual(["always_review"]);
+    expect(requests.map((request) => request.mode)).toEqual(["fill"]);
+  });
+
+  describe("with billing on", () => {
+    beforeEach(() => vi.stubEnv("JOBOPS_BILLING_ENABLED", "true"));
+    afterEach(() => vi.unstubAllEnvs());
+    const spent = async () => {
+      const usage = await import("../hosted-usage");
+      return (await asUser(() => usage.getHostedUsageSummary())).spentMills;
+    };
+
+    it("charges an application once, even when it is started twice at the same time", async () => {
+      const results = await Promise.allSettled([
+        asUser(() => service.startApplication(jobId)),
+        asUser(() => service.startApplication(jobId)),
+      ]);
+      const started = results.flatMap((entry) =>
+        entry.status === "fulfilled" ? [entry.value] : [],
+      );
+      expect(started).toHaveLength(1);
+      await until(started[0].id, ["awaiting_approval"]);
+      await vi.waitFor(async () => expect(await spent()).toBe(200));
+      expect(requests).toHaveLength(1);
+    });
+
+    it("does not charge when there was no browser to run it", async () => {
+      script = () => ({ kind: "unavailable", message: "starting" }) as ApplyRunOutcome;
+      const attempt = await asUser(() => service.startApplication(jobId));
+      await until(attempt.id, ["failed"]);
+      await vi.waitFor(async () => expect(await spent()).toBe(0));
+    });
+
+    it("limits how often one charge can fill the form again", async () => {
+      const question = {
+        fieldKey: WHY_KEY,
+        questionKey: "q:00000002",
+        label: "Why us?",
+        control: "textarea" as const,
+        required: true,
+        stepIndex: 0,
+        reason: "no_source" as const,
+      };
+      script = () => ok(result({ status: "needs_input", missingFields: [question] }));
+      const attempt = await asUser(() => service.startApplication(jobId));
+      const answer = () =>
+        asUser(() =>
+          service.answerMissingFields(attempt.id, [
+            { questionKey: "q:00000002", label: "Why us?", control: "textarea", answer: "" },
+          ]),
+        );
+      await until(attempt.id, ["needs_input"]);
+      for (let fills = 1; fills < 6; fills++) {
+        await answer();
+        await until(attempt.id, ["needs_input"]);
+      }
+      await expect(answer()).rejects.toMatchObject({ status: 409 });
+      expect(requests).toHaveLength(6);
+
+      vi.stubEnv("JOBOPS_BILLING_ENABLED", "false");
+      await answer();
+      await until(attempt.id, ["needs_input"]);
+      expect(requests).toHaveLength(7);
+    });
+  });
+
   describe("an application whose outcome was unknown", () => {
     async function unverified() {
       const attempt = await asUser(() => service.startApplication(jobId));

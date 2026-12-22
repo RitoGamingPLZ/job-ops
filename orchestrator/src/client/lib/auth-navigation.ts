@@ -37,6 +37,8 @@ function buildSignInPath(nextPath: string | null): string {
 }
 
 export function redirectToSignIn(nextPath: string | null = getCurrentAppPath()): void {
+  // Several requests fail at once; a later one must not replace the saved return path.
+  if (nextPath === "/sign-in" || nextPath?.startsWith("/sign-in?")) return;
   if (authNavigator) {
     authNavigator(nextPath);
     return;

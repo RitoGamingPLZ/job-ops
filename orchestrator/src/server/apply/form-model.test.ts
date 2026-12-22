@@ -6,6 +6,7 @@ import {
   normalizeLabel,
   questionKey,
   type SnapshotField,
+  valueHeld,
 } from "./form-model";
 
 const field = (label: string, name?: string): SnapshotField => ({
@@ -61,5 +62,21 @@ describe("matchOption", () => {
     expect(matchOption("I", options)).toBeNull();
     expect(matchOption("maybe", options)).toBeNull();
     expect(matchOption("yes", ["Yes (US)", "Yes (EU)"])).toBeNull();
+  });
+});
+
+describe("choosing and keeping values", () => {
+  it("never matches a short answer inside a longer unrelated option", () => {
+    expect(matchOption("No", ["Yes", "I do not wish to answer"])).toBeNull();
+    expect(matchOption("Male", ["Female", "Decline to self-identify"])).toBeNull();
+    expect(matchOption("Male", ["Female", "Male"])).toBe("Male");
+    expect(matchOption("London", ["Greater London Area", "Leeds"])).toBe("Greater London Area");
+  });
+
+  it("accepts the site's formatting and notices a replaced value", () => {
+    expect(valueHeld("tel", "+44 7700 900123", "07700 900123")).toBe(true);
+    expect(valueHeld("url", "https://ada.dev", "ada.dev")).toBe(true);
+    expect(valueHeld("email", "ada@example.com", "")).toBe(false);
+    expect(valueHeld("text", "Ada", "Augusta")).toBe(false);
   });
 });

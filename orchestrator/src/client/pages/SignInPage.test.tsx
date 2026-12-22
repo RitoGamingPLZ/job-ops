@@ -14,6 +14,7 @@ vi.mock("@client/api", () => ({
       platformLlm: false,
       quotas: false,
       userEditableLlmSettings: true,
+      billing: false,
     },
     hostedTenantConfigured: false,
   })),
@@ -58,6 +59,7 @@ const localAppStatus = {
     platformLlm: false,
     quotas: false,
     userEditableLlmSettings: true,
+    billing: false,
   },
   hostedTenantConfigured: false,
 };
@@ -69,6 +71,7 @@ const hostedSignupAppStatus = {
     platformLlm: false,
     quotas: false,
     userEditableLlmSettings: true,
+    billing: true,
   },
   hostedTenantConfigured: true,
 };

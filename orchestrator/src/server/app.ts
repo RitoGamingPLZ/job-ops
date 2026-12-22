@@ -15,6 +15,11 @@ import { logger } from "@infra/logger";
 import { runWithRequestContext } from "@infra/request-context";
 import { sanitizeUnknown } from "@infra/sanitize";
 import { verifyToken } from "@server/auth/jwt";
+import {
+  AGENT_KEY_PREFIX,
+  agentAccessAllowed,
+  verifyAgentKey,
+} from "@server/services/agent-access";
 import { getJobOpsAppConfig } from "@server/config/app-mode";
 import { isDemoMode } from "@server/config/demo";
 import { getBlobStore } from "@server/infra/blob-store";
@@ -33,6 +38,9 @@ import { apiRouter } from "./api/index";
 import { internalScrapeRouter } from "./api/routes/internal-scrape";
 import { internalCareersSiteRouter } from "./api/routes/internal-careers-site";
 import { internalRenderPdfRouter } from "./api/routes/internal-render-pdf";
+import { oauthRouter } from "./mcp/oauth";
+import { mcpRouter } from "./mcp/server";
+import { isAgentRoute } from "./mcp/tools";
 import { ojcpManifestHandler, ojcpMcpHandler } from "./ojcp";
 
 const __dirname =
@@ -211,10 +219,13 @@ export function createAuthGuard() {
     if (
       normalizedMethod === "POST" &&
       normalizedPath === "/api/billing/webhook" &&
-      getJobOpsAppConfig().appMode === "hosted"
+      getJobOpsAppConfig().capabilities.billing
     )
       return true;
     if (normalizedMethod === "POST" && normalizedPath === "/ojcp/mcp") return isOjcpEnabled();
+    // These sign in for themselves: an agent key on /mcp, a code or refresh token on /oauth.
+    if (normalizedPath === "/mcp") return true;
+    if (normalizedPath === "/oauth/token" || normalizedPath === "/oauth/register") return true;
     if (normalizedMethod === "POST" && normalizedPath === "/api/webhook/trigger")
       return Boolean(process.env.WEBHOOK_SECRET?.trim());
     if (normalizedMethod === "POST" && normalizedPath === "/api/webhook/cron")
@@ -332,6 +343,33 @@ export function createAuthGuard() {
         return;
       }
 
+      const bearer = (req.headers.authorization || "").replace(/^Bearer /, "").trim();
+      if (bearer.startsWith(AGENT_KEY_PREFIX)) {
+        // An agent key acts as its user, but only on the routes the MCP tools use.
+        const identity = await verifyAgentKey(bearer);
+        if (!identity) {
+          fail(res, unauthorized("This agent key is not valid"));
+          return;
+        }
+        const path = req.path.replace(/\/+$/, "");
+        if (!isAgentRoute(req.method, path)) {
+          fail(res, forbidden("Agent keys cannot use this. Sign in to Job Ops instead."));
+          return;
+        }
+        // Billing stays open so an agent can hand its user the checkout link.
+        if (!path.startsWith("/api/billing/") && !(await agentAccessAllowed(identity))) {
+          fail(
+            res,
+            forbidden(
+              "Agent access needs a paid plan. Use the subscribe tool to get a checkout link.",
+            ),
+          );
+          return;
+        }
+        runWithRequestContext({ ...identity, isSystemAdmin: false, viaAgent: true }, () => next());
+        return;
+      }
+
       const userCount = await usersRepo.countUsers();
       if (userCount === 0) {
         fail(
@@ -373,7 +411,7 @@ export function createApp() {
     corsMiddleware(req, res, next);
   });
   app.use(requestContextMiddleware());
-  if (getJobOpsAppConfig().appMode === "hosted") {
+  if (getJobOpsAppConfig().capabilities.billing) {
     app.use("/api/billing/webhook", express.raw({ limit: "1mb", type: "application/json" }));
   }
   app.use("/stats", express.raw({ limit: "1mb", type: "*/*" }));
@@ -441,6 +479,9 @@ export function createApp() {
   if (isOjcpEnabled()) {
     app.all("/ojcp/mcp", ojcpMcpHandler);
   }
+
+  app.use(oauthRouter);
+  app.use("/mcp", mcpRouter);
 
   // API routes
   app.use("/api", apiRouter);

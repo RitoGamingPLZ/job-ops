@@ -102,11 +102,33 @@ export function matchOption(answer: string, options: string[]): string | null {
       const normalized = normalizeLabel(option);
       return polarity ? /^(yes|true)\b/.test(normalized) : /^(no|false)\b/.test(normalized);
     });
-    if (polar.length === 1) return polar[0];
+    // Never guess further: "no" is also inside "I do not wish to answer".
+    return polar.length === 1 ? polar[0] : null;
   }
+  // Whole words only: "male" is not "female".
+  const within = (text: string, part: string) => ` ${text} `.includes(` ${part} `);
   const contains = options.filter((option) => {
     const normalized = normalizeLabel(option);
-    return normalized.includes(wanted) || (normalized.length > 2 && wanted.includes(normalized));
+    return within(normalized, wanted) || (normalized.length > 2 && within(wanted, normalized));
   });
   return contains.length === 1 ? contains[0] : null;
+}
+
+/**
+ * Whether a control still holds what was entered. Lenient about the site's own formatting (phone
+ * masks, added scheme, autocompleted suffixes); it is looking for a value that was wiped or replaced.
+ */
+export function valueHeld(control: FieldControl, expected: string, actual: string): boolean {
+  const squash = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const wanted = squash(expected);
+  const held = squash(actual);
+  if (!wanted) return true;
+  if (!held) return false;
+  if (control === "tel") {
+    const digits = (value: string) => value.replace(/\D/g, "").replace(/^0+/, "");
+    const a = digits(expected).slice(-7);
+    return !a || digits(actual).endsWith(a);
+  }
+  if (control === "date") return true;
+  return held.includes(wanted) || wanted.includes(held);
 }

@@ -93,6 +93,12 @@ describe("profile values", () => {
         ...values,
         profile: { "basics.location.countryCode": "GB" },
       }),
+    ).toEqual({ kind: "value", value: "United Kingdom", askEvery: false });
+    expect(
+      resolveSource({ kind: "profile", path: "basics.location.countryCode" }, field, {
+        ...values,
+        profile: { "basics.location.countryCode": "FR" },
+      }),
     ).toEqual({ kind: "missing", reason: "no_option" });
   });
 });

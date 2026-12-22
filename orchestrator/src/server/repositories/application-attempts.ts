@@ -193,6 +193,11 @@ export function traceApplicationAttempt(
   );
 }
 
+/** How many times the browser has filled this attempt's form. */
+export function countApplicationAttemptFills(attemptId: string): number {
+  return getApplicationTrace(attemptId).filter((entry) => entry.code === "filling_form").length;
+}
+
 /** Keep the step log across fill and submit passes. Rows hold actions and field keys, never values. */
 export function appendApplicationAttemptSteps(
   attemptId: string,

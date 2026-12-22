@@ -18,6 +18,12 @@ const mocks = vi.hoisted(() => ({
   ghImport: vi.fn(),
   llm: vi.fn(),
   user: vi.fn(),
+  allowance: vi.fn(),
+  reserve: vi.fn(),
+}));
+vi.mock("@server/services/hosted-usage", () => ({
+  requireHostedUsageAllowance: mocks.allowance,
+  withHostedUsageReservation: mocks.reserve,
 }));
 vi.mock("@server/repositories/users", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@server/repositories/users")>()),
@@ -118,6 +124,9 @@ beforeEach(async () => {
   mocks.run.mockResolvedValue([job()]);
   mocks.record.mockResolvedValue(0);
   mocks.learn.mockResolvedValue(recipe);
+  mocks.reserve.mockImplementation(
+    async (_args: unknown, work: () => Promise<{ result: unknown }>) => (await work()).result,
+  );
   adapter = (await import("./careers-site")).careersSiteWatchlistAdapter;
 });
 afterEach(() => {
@@ -734,6 +743,54 @@ describe("careersSiteWatchlistAdapter", () => {
       });
       await expect(executeCareersScan(task)).resolves.toEqual({ outcome: "none" });
       expect(mocks.save).toHaveBeenCalledWith("example.com", recipe);
+    });
+    it("charges a scan that failed after reading the site, and refunds one that never ran", async () => {
+      const { executeCareersScan } = await import("./careers-site");
+      const settled: string[] = [];
+      mocks.reserve.mockImplementation(
+        async (args: { action: string }, work: () => Promise<{ result: unknown }>) => {
+          try {
+            const { result } = await work();
+            settled.push(`charged ${args.action}`);
+            return result;
+          } catch (error) {
+            settled.push("refunded");
+            throw error;
+          }
+        },
+      );
+      mocks.user.mockResolvedValue({ workspaceId: "tenant-a", isDisabled: false });
+      const task = {
+        requestId: "request",
+        tenantId: "tenant-a",
+        userId: "user-a",
+        careersUrl: source.careersUrl,
+      };
+      remote.learn.mockResolvedValueOnce({ kind: "failed", message: "no recipe" });
+      await expect(executeCareersScan(task)).resolves.toEqual({ outcome: "failed" });
+      remote.learn.mockResolvedValueOnce({ kind: "unavailable", message: "starting" });
+      await expect(executeCareersScan(task)).resolves.toEqual({ outcome: "unavailable" });
+      expect(settled).toEqual(["charged job_search", "refunded"]);
+    });
+    it("tells an account without credit, and leaves the site learnable for others", async () => {
+      const { executeCareersScan } = await import("./careers-site");
+      const spent = new Error("Monthly usage quota exceeded");
+      mocks.get.mockResolvedValue(null);
+      mocks.allowance.mockRejectedValueOnce(spent);
+      await expect(adapter.fetchJobs({ source })).rejects.toThrow(spent.message);
+      expect(remote.learn).not.toHaveBeenCalled();
+
+      mocks.user.mockResolvedValue({ workspaceId: "tenant-a", isDisabled: false });
+      mocks.reserve.mockRejectedValueOnce(spent);
+      await expect(
+        executeCareersScan({
+          requestId: "request",
+          tenantId: "tenant-a",
+          userId: "user-a",
+          careersUrl: source.careersUrl,
+        }),
+      ).resolves.toEqual({ outcome: "unavailable" });
+      expect(mocks.block).not.toHaveBeenCalled();
     });
     it("persists blocks reported by the container", async () => {
       remote.run.mockResolvedValue({ kind: "blocked", reason: "HTTP 403" });

@@ -1,6 +1,7 @@
 import * as api from "@client/api";
 import {
   DEFAULT_USER_PERMISSIONS,
+  type AccountPlan,
   type UserInvitation,
   type UserPermissionKey,
   type UserPermissions,
@@ -44,6 +45,7 @@ import {
 } from "@/components/ui/table";
 import { ConfirmDeleteButton } from "./ConfirmDeleteButton";
 import { PermissionToggles } from "./PermissionToggles";
+import { PlanSelect, useBillingEnabled } from "./PlanSelect";
 
 const invitationsQueryKey = ["workspaces", "invitations"] as const;
 
@@ -70,6 +72,8 @@ export const InvitationsPanel: React.FC = () => {
   const [createOpen, setCreateOpen] = useState(false);
   const [label, setLabel] = useState("");
   const [expiresInDays, setExpiresInDays] = useState<number>(7);
+  const [plan, setPlan] = useState<AccountPlan>("free");
+  const billingEnabled = useBillingEnabled();
   const [permissions, setPermissions] = useState<UserPermissions>({ ...DEFAULT_USER_PERMISSIONS });
   const [freshLink, setFreshLink] = useState<{ label: string; url: string } | null>(null);
 
@@ -112,6 +116,7 @@ export const InvitationsPanel: React.FC = () => {
       setFreshLink(null);
       setLabel("");
       setExpiresInDays(7);
+      setPlan("free");
       setPermissions({ ...DEFAULT_USER_PERMISSIONS });
     }
   };
@@ -204,6 +209,9 @@ export const InvitationsPanel: React.FC = () => {
                     </option>
                   ))}
                 </select>
+                {billingEnabled ? (
+                  <PlanSelect value={plan} onChange={setPlan} label="Invitation plan" />
+                ) : null}
                 <div className="rounded-md border border-border/60 p-3">
                   <PermissionToggles
                     idPrefix="invite"
@@ -226,7 +234,12 @@ export const InvitationsPanel: React.FC = () => {
                   type="button"
                   disabled={createMutation.isPending || label.trim().length === 0}
                   onClick={() =>
-                    createMutation.mutate({ label: label.trim(), permissions, expiresInDays })
+                    createMutation.mutate({
+                      ...(billingEnabled ? { plan } : {}),
+                      label: label.trim(),
+                      permissions,
+                      expiresInDays,
+                    })
                   }
                 >
                   Create invitation

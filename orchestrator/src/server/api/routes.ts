@@ -10,6 +10,7 @@ import {
   loginIpLimiter,
   outboundFetchLimiter,
   pipelineRunLimiter,
+  signupIpLimiter,
   validationLimiter,
 } from "./rate-limits";
 import {
@@ -18,6 +19,7 @@ import {
   requireSystemAdminMiddleware,
 } from "./require-admin";
 import { adminApplyRecipesRouter } from "./routes/admin-apply-recipes";
+import { agentAccessRouter } from "./routes/agent-access";
 import { appStatusRouter } from "./routes/app-status";
 import { applyAttemptsRouter } from "./routes/apply-attempts";
 import { authRouter } from "./routes/auth";
@@ -50,6 +52,7 @@ export const apiRouter = Router();
 
 apiRouter.use("/auth/login", loginIpLimiter, loginAccountLimiter);
 apiRouter.use("/auth/invitations", invitationLimiter);
+apiRouter.use("/auth/signup", signupIpLimiter);
 apiRouter.use(
   "/pipeline/run",
   requirePermissionMiddleware("jobs"),
@@ -74,6 +77,7 @@ apiRouter.use(
 apiRouter.use("/design-resume", requirePermissionMiddleware("resumes"), heavyActionLimiter);
 apiRouter.use("/settings/llm-models", validationLimiter);
 apiRouter.use("/app", appStatusRouter);
+apiRouter.use("/agents", agentAccessRouter);
 apiRouter.use("/billing", billingRouter);
 apiRouter.use("/jobs", jobsRouter);
 apiRouter.use("/apply", applyAttemptsRouter);

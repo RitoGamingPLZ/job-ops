@@ -39,6 +39,7 @@ const sidebars: SidebarsConfig = {
         "features/ghostwriter",
         "features/post-application-tracking",
         "features/watchlist",
+        "features/mcp",
       ],
     },
     {

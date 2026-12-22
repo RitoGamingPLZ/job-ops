@@ -1,6 +1,8 @@
+import type { AccountPlan } from "@shared/types";
 import * as api from "@client/api";
 import { ConfirmDeleteButton } from "@client/pages/settings/components/ConfirmDeleteButton";
 import { PermissionToggles } from "@client/pages/settings/components/PermissionToggles";
+import { PlanSelect, useBillingEnabled } from "@client/pages/settings/components/PlanSelect";
 import {
   DEFAULT_USER_PERMISSIONS,
   USER_PERMISSION_KEYS,
@@ -49,6 +51,7 @@ export const UsersPanel: React.FC<{ currentUserId: string | undefined }> = ({ cu
   const [createIsAdmin, setCreateIsAdmin] = useState(false);
   const [resetPasswordByUserId, setResetPasswordByUserId] = useState<Record<string, string>>({});
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
+  const billingEnabled = useBillingEnabled();
 
   const usersQuery = useQuery({
     queryKey: workspaceUsersQueryKey,
@@ -104,6 +107,18 @@ export const UsersPanel: React.FC<{ currentUserId: string | undefined }> = ({ cu
     },
     onError: (error) => {
       showErrorToast(error, "Failed to update access");
+    },
+  });
+
+  const planMutation = useMutation({
+    mutationFn: (input: { userId: string; plan: AccountPlan }) =>
+      api.setWorkspaceUserPlan(input.userId, input.plan),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: workspaceUsersQueryKey });
+      toast.success("Plan updated");
+    },
+    onError: (error) => {
+      showErrorToast(error, "Failed to update the plan");
     },
   });
 
@@ -307,6 +322,19 @@ export const UsersPanel: React.FC<{ currentUserId: string | undefined }> = ({ cu
                   {isExpanded ? (
                     <TableRow className="bg-muted/30 hover:bg-muted/30">
                       <TableCell colSpan={4} className="space-y-4 p-3">
+                        {user.isSystemAdmin || !billingEnabled ? null : (
+                          <div className="max-w-sm">
+                            <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                              Plan
+                            </div>
+                            <PlanSelect
+                              label={`Plan for ${name}`}
+                              value={user.grantedPlan ?? "free"}
+                              disabled={planMutation.isPending}
+                              onChange={(plan) => planMutation.mutate({ userId: user.id, plan })}
+                            />
+                          </div>
+                        )}
                         {user.isSystemAdmin ? null : (
                           <div>
                             <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">

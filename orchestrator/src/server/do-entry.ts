@@ -15,6 +15,7 @@ import { manifest as jobspyManifest } from "../../../extractors/jobspy/manifest"
 import { createApp } from "./app";
 import { createDurableObjectDrizzleDb, type DurableObjectStorageLike, setDb } from "./db/index";
 import { type ApplyRunner, setRemoteApplyRunner } from "./apply/runner";
+import { type InternalDispatcher, setInternalDispatcher } from "./mcp/dispatch";
 import {
   type DoSqlStorageLike,
   type PortableMigrationResult,
@@ -90,6 +91,8 @@ export interface DurableObjectExpressServerOptions {
   remoteApply?: ApplyRunner;
   /** `ctx.waitUntil`, so optional LLM trace sends finish without holding up responses. */
   waitUntil?: (task: Promise<unknown>) => void;
+  /** Runs an MCP tool's API call through this same server. */
+  internalDispatch?: InternalDispatcher;
 }
 
 interface DurableObjectExpressServer {
@@ -121,6 +124,7 @@ export function createDurableObjectExpressServer(
   setRemoteCareersSiteRunner(options.remoteCareersSite ?? null);
   setRemoteApplyRunner(options.remoteApply ?? null);
   setLlmTraceBackgroundKeeper(options.waitUntil ?? null);
+  setInternalDispatcher(options.internalDispatch ?? null);
   setDb(createDurableObjectDrizzleDb(options.storage));
 
   if (options.r2Bucket) {

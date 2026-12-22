@@ -570,7 +570,8 @@ describe("design resume service", () => {
     ).rejects.toThrow("db insert failed");
 
     const deletedPath = fsMocks.rm.mock.calls[0]?.[0] ?? fsMocks.unlink.mock.calls[0]?.[0];
-    expect(deletedPath?.replace(/\\/g, "/")).toBe(
+    // Windows adds a drive letter to the resolved path.
+    expect(deletedPath?.replace(/\\/g, "/").replace(/^[A-Z]:/i, "")).toBe(
       "/tmp/job-ops-test/design-resume/assets/asset-1.png",
     );
   });

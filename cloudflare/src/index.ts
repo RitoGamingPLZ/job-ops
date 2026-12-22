@@ -80,7 +80,10 @@ export default {
     const method = request.method.toUpperCase();
     if (
       isWriteFrozen(env) &&
-      (normalizedPath === "/api" || normalizedPath.startsWith("/api/")) &&
+      (normalizedPath === "/api" ||
+        normalizedPath === "/mcp" ||
+        normalizedPath.startsWith("/oauth/") ||
+        normalizedPath.startsWith("/api/")) &&
       (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE")
     ) {
       return jsonError(
@@ -99,6 +102,10 @@ export default {
       normalizedPath.startsWith("/api/") ||
       normalizedPath === "/health" ||
       normalizedPath === "/.well-known/ojcp.json" ||
+      normalizedPath.startsWith("/.well-known/oauth-") ||
+      normalizedPath === "/mcp" ||
+      normalizedPath === "/oauth/register" ||
+      normalizedPath === "/oauth/token" ||
       normalizedPath === "/ojcp" ||
       normalizedPath.startsWith("/ojcp/") ||
       normalizedPath === "/challenge-viewer" ||

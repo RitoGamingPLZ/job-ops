@@ -1,3 +1,4 @@
+import type { AccountPlan } from "./billing";
 /**
  * Per-user feature switches an admin controls for invited (non-admin) users.
  * System admins always have every permission.
@@ -121,6 +122,8 @@ export interface AuthUser {
   workspaceName: string;
   /** Effective permissions: always all true for system admins. */
   permissions: UserPermissions;
+  /** A plan an admin gave this account without payment. */
+  grantedPlan?: AccountPlan | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -136,6 +139,8 @@ export interface UserInvitation {
   createdAt: string;
   usedAt: string | null;
   usedByUsername: string | null;
+  /** The plan the new account gets without payment. */
+  grantedPlan?: AccountPlan | null;
   /** Raw invite token, only present while the invitation is pending (admin-only listing). */
   token?: string | null;
 }

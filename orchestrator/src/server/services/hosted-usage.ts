@@ -4,13 +4,17 @@ import { getJobOpsAppConfig } from "@server/config/app-mode";
 import { db, schema } from "@server/db";
 import { getPrivateDataScope } from "@server/tenancy/private-scope";
 import {
+  type AccountEntitlements,
+  ACTION_PRICE_MILLS,
   HOSTED_USAGE_ACTIONS,
   type HostedUsageAction,
   type HostedUsageActionSummary,
   type HostedUsageSummary,
 } from "@shared/types";
-import { and, eq } from "drizzle-orm";
-import { FREE_HOSTED_MONTHLY_LIMITS, getCurrentAccountEntitlements } from "./account-entitlements";
+import { and, eq, lt } from "drizzle-orm";
+import { getEntitlementsFor } from "./account-entitlements";
+import { billedLocalAccount } from "./billed-account";
+import { QUOTA_MESSAGE } from "./quota-error";
 
 const { hostedUsageCounters, hostedUsageReservations } = schema;
 
@@ -59,13 +63,32 @@ export type HostedUsageReservationWorkResult<T> = {
   usedUnits?: number;
 };
 
-function isHostedQuotaModeEnabled(): boolean {
-  const config = getJobOpsAppConfig();
-  return config.appMode === "hosted" && config.capabilities.quotas;
+function quotasEnabled(): boolean {
+  return getJobOpsAppConfig().capabilities.quotas;
+}
+
+/** Whose quota the current work counts against; null when it is not limited. */
+async function resolveUsageScope(): Promise<UsageScope | null> {
+  if (!quotasEnabled()) return null;
+  return isHostedAppMode() ? getHostedUsageScope() : billedLocalAccount();
 }
 
 function isHostedAppMode(): boolean {
   return getJobOpsAppConfig().appMode === "hosted";
+}
+
+/** A reservation this old belongs to work that died with its process. */
+const STALE_RESERVATION_MS = 2 * 60 * 60_000;
+
+/**
+ * A subscriber's credit renews with their payment, not on the 1st, so subscribing late in a month
+ * does not buy two months of it. Everyone else renews with the calendar month.
+ */
+function usagePeriod(entitlements: AccountEntitlements, now?: Date): string {
+  const subscription = entitlements.subscription;
+  return subscription?.currentPeriodEnd && ["active", "trialing"].includes(subscription.status)
+    ? `sub-${subscription.currentPeriodEnd}`
+    : getHostedUsagePeriod(now);
 }
 
 function getHostedUsagePeriod(now: Date = new Date()): string {
@@ -217,13 +240,40 @@ function ensureCounter(
   return counter;
 }
 
+/** Mills already spent or set aside this month, over every action. */
+function spentMills(rows: Pick<UsageCounterRow, "action" | "usedUnits" | "reservedUnits">[]) {
+  return rows.reduce(
+    (total, row) => total + (row.usedUnits + row.reservedUnits) * ACTION_PRICE_MILLS[row.action],
+    0,
+  );
+}
+
+function periodCounters(tx: UsageTransaction, scope: UsageScope, period: string) {
+  return tx
+    .select()
+    .from(hostedUsageCounters)
+    .where(
+      and(
+        eq(hostedUsageCounters.tenantId, scope.tenantId),
+        eq(hostedUsageCounters.userId, scope.userId),
+        eq(hostedUsageCounters.period, period),
+      ),
+    )
+    .all();
+}
+
 function assertAllowance(args: {
+  tx: UsageTransaction;
+  scope: UsageScope;
   counter: UsageCounterRow;
+  creditMills: number;
   action: HostedUsageAction;
   period: string;
   requestedUnits: number;
 }): AllowanceSnapshot {
-  const snapshot = toAllowanceSnapshot({
+  const price = ACTION_PRICE_MILLS[args.action];
+  const left = args.creditMills - spentMills(periodCounters(args.tx, args.scope, args.period));
+  const snapshot: AllowanceSnapshot = {
     quotasEnabled: true,
     action: args.action,
     period: args.period,
@@ -231,21 +281,60 @@ function assertAllowance(args: {
     limitUnits: args.counter.limitUnits,
     usedUnits: args.counter.usedUnits,
     reservedUnits: args.counter.reservedUnits,
-  });
+    availableUnits: Math.max(0, Math.floor(left / price)),
+  };
 
-  if (snapshot.availableUnits !== null && args.requestedUnits > snapshot.availableUnits) {
-    throw unprocessableEntity("Monthly usage quota exceeded", {
+  if (args.requestedUnits * price > left) {
+    throw unprocessableEntity(QUOTA_MESSAGE, {
       action: args.action,
       period: args.period,
-      limit: args.counter.limitUnits,
-      used: args.counter.usedUnits,
-      reserved: args.counter.reservedUnits,
       requested: args.requestedUnits,
+      priceUsd: price / 1_000,
+      remainingUsd: Math.max(0, left) / 1_000,
+      creditUsd: args.creditMills / 1_000,
     });
   }
 
   return snapshot;
 }
+
+/** Give back credit still held by work that never reported back. */
+function releaseStaleReservations(tx: UsageTransaction, scope: UsageScope, period: string): void {
+  const cutoff = new Date(Date.now() - STALE_RESERVATION_MS).toISOString();
+  const stale = tx
+    .select()
+    .from(hostedUsageReservations)
+    .where(
+      and(
+        eq(hostedUsageReservations.tenantId, scope.tenantId),
+        eq(hostedUsageReservations.userId, scope.userId),
+        eq(hostedUsageReservations.period, period),
+        eq(hostedUsageReservations.status, "reserved"),
+        lt(hostedUsageReservations.createdAt, cutoff),
+      ),
+    )
+    .all();
+  for (const reservation of stale) {
+    const counter = getCounter(tx, {
+      ...scope,
+      period,
+      action: reservation.action,
+    });
+    if (counter) applyCounterDeltas(tx, counter, { reservedUnits: -reservation.reservedUnits });
+    tx.update(hostedUsageReservations)
+      .set({
+        refundedUnits: reservation.reservedUnits,
+        status: "refunded",
+        updatedAt: new Date().toISOString(),
+      })
+      .where(eq(hostedUsageReservations.id, reservation.id))
+      .run();
+  }
+}
+
+/** How many of one action the whole credit buys, kept on the counter for reference. */
+const unitsBought = (creditMills: number, action: HostedUsageAction) =>
+  Math.floor(creditMills / ACTION_PRICE_MILLS[action]);
 
 function getReservationById(
   tx: UsageTransaction,
@@ -312,19 +401,22 @@ function applyCounterDeltas(
 }
 
 export async function getHostedUsageSummary(now: Date = new Date()): Promise<HostedUsageSummary> {
-  const period = getHostedUsagePeriod(now);
-  if (!isHostedQuotaModeEnabled()) {
+  const scope = await resolveUsageScope();
+  const entitlements = scope ? await getEntitlementsFor(scope) : null;
+  const period = entitlements ? usagePeriod(entitlements, now) : getHostedUsagePeriod(now);
+  if (!scope || !entitlements) {
     return {
       tenantId: null,
       userId: null,
       period,
       quotasEnabled: false,
+      creditMills: null,
+      spentMills: 0,
       actions: [],
     };
   }
 
-  const scope = getHostedUsageScope();
-  const limits = (await getCurrentAccountEntitlements()).hostedLimits;
+  const { creditMills } = entitlements;
   const rows = await db
     .select()
     .from(hostedUsageCounters)
@@ -338,7 +430,7 @@ export async function getHostedUsageSummary(now: Date = new Date()): Promise<Hos
   const rowByAction = new Map(rows.map((row) => [row.action, row]));
   const actions: HostedUsageActionSummary[] = HOSTED_USAGE_ACTIONS.map((action) => {
     const row = rowByAction.get(action);
-    const limitUnits = limits[action];
+    const limitUnits = unitsBought(creditMills, action);
     const usedUnits = row?.usedUnits ?? 0;
     const reservedUnits = row?.reservedUnits ?? 0;
     return {
@@ -347,7 +439,10 @@ export async function getHostedUsageSummary(now: Date = new Date()): Promise<Hos
       usedUnits,
       reservedUnits,
       limitUnits,
-      availableUnits: Math.max(0, limitUnits - usedUnits - reservedUnits),
+      availableUnits: Math.max(
+        0,
+        Math.floor((creditMills - spentMills(rows)) / ACTION_PRICE_MILLS[action]),
+      ),
     };
   });
 
@@ -356,6 +451,8 @@ export async function getHostedUsageSummary(now: Date = new Date()): Promise<Hos
     userId: scope.userId,
     period,
     quotasEnabled: true,
+    creditMills,
+    spentMills: spentMills(rows),
     actions,
   };
 }
@@ -372,22 +469,27 @@ async function checkHostedUsageAllowance(
   consume: boolean,
 ): Promise<AllowanceSnapshot> {
   const units = assertPositiveUnits(args.units ?? 1);
-  if (!isHostedQuotaModeEnabled()) {
+  const scope = await resolveUsageScope();
+  if (!scope) {
     return noOpAllowance(args.action, units, args.now);
   }
 
-  const scope = getHostedUsageScope();
-  const period = getHostedUsagePeriod(args.now);
-  const limits = (await getCurrentAccountEntitlements()).hostedLimits;
+  const entitlements = await getEntitlementsFor(scope);
+  const period = usagePeriod(entitlements, args.now);
+  const { creditMills } = entitlements;
 
   return db.transaction((tx) => {
+    releaseStaleReservations(tx, scope, period);
     const counter = ensureCounter(tx, {
       ...scope,
       period,
       action: args.action,
-      limitUnits: limits[args.action],
+      limitUnits: unitsBought(creditMills, args.action),
     });
     const before = assertAllowance({
+      tx,
+      scope,
+      creditMills,
       counter,
       action: args.action,
       period,
@@ -415,19 +517,21 @@ export async function reserveHostedUsage(args: {
   now?: Date;
 }): Promise<HostedUsageReservationResult> {
   const units = assertPositiveUnits(args.units ?? 1);
-  if (!isHostedQuotaModeEnabled()) {
+  const scope = await resolveUsageScope();
+  if (!scope) {
     return {
       allowance: noOpAllowance(args.action, units, args.now),
       reservation: null,
     };
   }
 
-  const scope = getHostedUsageScope();
-  const period = getHostedUsagePeriod(args.now);
+  const entitlements = await getEntitlementsFor(scope);
+  const period = usagePeriod(entitlements, args.now);
   const idempotencyKey = args.idempotencyKey?.trim() || null;
-  const limits = (await getCurrentAccountEntitlements()).hostedLimits;
+  const { creditMills } = entitlements;
 
   return db.transaction((tx) => {
+    releaseStaleReservations(tx, scope, period);
     if (idempotencyKey) {
       const existing = getReservationByIdempotencyKey(tx, {
         ...scope,
@@ -440,7 +544,7 @@ export async function reserveHostedUsage(args: {
           ...scope,
           period,
           action: args.action,
-          limitUnits: limits[args.action],
+          limitUnits: unitsBought(creditMills, args.action),
         });
         return {
           allowance: toAllowanceSnapshot({
@@ -461,9 +565,12 @@ export async function reserveHostedUsage(args: {
       ...scope,
       period,
       action: args.action,
-      limitUnits: limits[args.action],
+      limitUnits: unitsBought(creditMills, args.action),
     });
     const before = assertAllowance({
+      tx,
+      scope,
+      creditMills,
       counter,
       action: args.action,
       period,
@@ -503,9 +610,6 @@ export async function settleHostedUsageReservation(args: {
 }): Promise<HostedUsageReservation> {
   const usedUnits = assertNonNegativeUnits(args.usedUnits);
   const scope = getHostedReservationMutationScope();
-  const limits = isHostedAppMode()
-    ? (await getCurrentAccountEntitlements()).hostedLimits
-    : FREE_HOSTED_MONTHLY_LIMITS;
   return db.transaction((tx) => {
     const reservation = getReservationById(tx, args.reservationId, scope);
     if (!reservation) {
@@ -514,20 +618,23 @@ export async function settleHostedUsageReservation(args: {
     if (usedUnits > reservation.reservedUnits) {
       throw badRequest("Used units cannot exceed reserved units");
     }
-    if (reservation.status !== "reserved") {
+    // Work that outlived the stale cutoff (a search paused for hours) had its credit handed back
+    // while it ran. It did finish, so it is still charged.
+    const finishedLate = reservation.status === "refunded" && usedUnits > 0;
+    if (reservation.status !== "reserved" && !finishedLate) {
       return toReservation(reservation);
     }
 
-    const counter = ensureCounter(tx, {
+    const counter = getCounter(tx, {
       tenantId: reservation.tenantId,
       userId: reservation.userId,
       period: reservation.period,
       action: reservation.action,
-      limitUnits: limits[reservation.action],
     });
+    if (!counter) throw new Error("Hosted usage counter not found");
     applyCounterDeltas(tx, counter, {
       usedUnits,
-      reservedUnits: -reservation.reservedUnits,
+      reservedUnits: finishedLate ? 0 : -reservation.reservedUnits,
     });
 
     const refundedUnits = reservation.reservedUnits - usedUnits;
@@ -557,9 +664,6 @@ export async function refundHostedUsageReservation(
   reservationId: string,
 ): Promise<HostedUsageReservation> {
   const scope = getHostedReservationMutationScope();
-  const limits = isHostedAppMode()
-    ? (await getCurrentAccountEntitlements()).hostedLimits
-    : FREE_HOSTED_MONTHLY_LIMITS;
   return db.transaction((tx) => {
     const reservation = getReservationById(tx, reservationId, scope);
     if (!reservation) {
@@ -569,13 +673,13 @@ export async function refundHostedUsageReservation(
       return toReservation(reservation);
     }
 
-    const counter = ensureCounter(tx, {
+    const counter = getCounter(tx, {
       tenantId: reservation.tenantId,
       userId: reservation.userId,
       period: reservation.period,
       action: reservation.action,
-      limitUnits: limits[reservation.action],
     });
+    if (!counter) throw new Error("Hosted usage counter not found");
     applyCounterDeltas(tx, counter, {
       reservedUnits: -reservation.reservedUnits,
     });
