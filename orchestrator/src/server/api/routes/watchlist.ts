@@ -10,6 +10,7 @@ import { isSystemAdmin } from "@infra/request-context";
 import { resolveWatchlistSourceGroups } from "@server/config/watchlist-groups";
 import * as companyRatingsRepo from "@server/repositories/company-ratings";
 import * as watchlistRepo from "@server/repositories/watchlist";
+import { getWatchSourceLimit } from "@server/services/watch-source-limit";
 import { getWatchlistSourceAdapter } from "@server/watchlist/adapters";
 import {
   getCurrentWatchlistResults,
@@ -103,6 +104,7 @@ async function getWatchlistSourcesPayload(
   selectedSources: Awaited<ReturnType<typeof watchlistRepo.listWatchlistSelectedSources>>,
 ) {
   return {
+    sourceLimit: (await getWatchSourceLimit()).limit,
     catalogSources: await companyRatingsRepo.withCompanyRatings(catalogSources),
     groups: resolveWatchlistSourceGroups(catalogSources),
     selectedSources: hydrateWatchlistSelectedSources(selectedSources),
@@ -438,6 +440,23 @@ watchlistRouter.put(
               error instanceof Error ? error.message : String(error)
             }`,
             { careersUrl: normalizedUrl },
+          ),
+        );
+      }
+    }
+
+    // A list already over the limit (after a downgrade) can still be trimmed or reordered.
+    const { limit, planLabel } = await getWatchSourceLimit();
+    if (normalizedSelections.length > limit) {
+      const watched = new Set(
+        (await watchlistRepo.listWatchlistSelectedSources()).map((source) => source.careersUrl),
+      );
+      if (normalizedSelections.some((selection) => !watched.has(selection.careersUrl))) {
+        return fail(
+          res,
+          unprocessableEntity(
+            `Your ${planLabel ?? "current"} plan can watch up to ${limit} companies. Remove some or upgrade your plan.`,
+            { limit },
           ),
         );
       }

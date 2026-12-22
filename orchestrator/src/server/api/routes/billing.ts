@@ -11,7 +11,12 @@ import {
 } from "@server/services/billing";
 import { getBillingPlans } from "@server/services/billing-plans";
 import { getHostedUsageSummary } from "@server/services/hosted-usage";
-import { ACCOUNT_PLANS, type BillingPlanSettings, type BillingStatusResponse } from "@shared/types";
+import {
+  ACCOUNT_PLANS,
+  type BillingPlanSettings,
+  type BillingStatusResponse,
+  MAX_WATCHLIST_SOURCES,
+} from "@shared/types";
 import { Router } from "express";
 import { z } from "zod";
 
@@ -36,6 +41,7 @@ billingRouter.get(
         plan,
         priceUsd: plans[plan].priceUsd,
         creditMills: plans[plan].creditMills,
+        watchSourceLimit: plans[plan].watchSourceLimit,
       })),
     };
     ok(res, data);
@@ -66,6 +72,7 @@ billingRouter.put(
     const input = z
       .object({
         creditMills: z.number().int().min(0).max(10_000_000),
+        watchSourceLimit: z.number().int().min(0).max(MAX_WATCHLIST_SOURCES).optional(),
         stripePriceId: z.string().trim().startsWith("price_").max(200).optional(),
       })
       .safeParse(req.body);

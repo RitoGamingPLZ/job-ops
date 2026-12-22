@@ -524,6 +524,8 @@ export interface WatchlistSourcesResponse {
   groups?: WatchlistSourceGroup[];
   selectedSources: WatchlistSelectedSource[];
   availableSourceTypes: WatchlistSourceTypeDescriptor[];
+  /** How many companies this account's plan can watch. */
+  sourceLimit: number;
 }
 
 export interface WatchlistSourceTypeDescriptor {

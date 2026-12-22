@@ -64,12 +64,21 @@ export const PLAN_ACTION_LIMITS: Readonly<
  */
 export const FREE_PLAN_SEARCH_JOBS = 80;
 
+/** How many companies a plan can watch. */
+export const PLAN_WATCH_SOURCE_LIMITS: Record<AccountPlan, number> = {
+  free: 5,
+  starter: 10,
+  pro: 20,
+};
+
 export interface BillingPlanSettings {
   plan: AccountPlan;
   /** Monthly price in US dollars, read from the Stripe price. */
   priceUsd: number;
   /** Monthly usage credit, in mills. */
   creditMills: number;
+  /** How many companies the plan can watch. */
+  watchSourceLimit: number;
   stripePriceId: string | null;
 }
 

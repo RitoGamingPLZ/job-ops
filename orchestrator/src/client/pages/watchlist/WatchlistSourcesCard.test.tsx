@@ -82,6 +82,7 @@ describe("WatchlistSourcesCard filter suggestions", () => {
     };
     const onUpdateDraft = vi.fn();
     const props: WatchlistSourceDraftCardProps = {
+      sourceLimit: 50,
       sourceDrafts: [draft],
       sourceStatusByDraftId: { "source-1": "watching" },
       catalogSources: [
@@ -123,6 +124,7 @@ describe("WatchlistSourcesCard filter suggestions", () => {
     const onSourceMethodSelected = vi.fn();
     const onSave = vi.fn();
     const base: WatchlistSourceDraftCardProps = {
+      sourceLimit: 50,
       sourceDrafts: [],
       sourceStatusByDraftId: { "source-1": "watching", "source-2": "watching" },
       catalogSources: [],
@@ -172,6 +174,7 @@ describe("WatchlistSourcesCard filter suggestions", () => {
 
   it("renders compact saved source cards on a recessed tray with an inline title link", async () => {
     const props: WatchlistSourceDraftCardProps = {
+      sourceLimit: 50,
       sourceDrafts: [
         {
           id: "source-1",
@@ -249,6 +252,7 @@ describe("WatchlistSourcesCard filter suggestions", () => {
 
   it("renders a compact empty draft card with selector and visible remove control", () => {
     const props: WatchlistSourceDraftCardProps = {
+      sourceLimit: 50,
       sourceDrafts: [
         {
           id: "draft-1",
@@ -286,6 +290,7 @@ describe("WatchlistSourcesCard filter suggestions", () => {
 
   it("renders custom career URL input first along with name, description, and first custom option in dropdown", () => {
     const props: WatchlistSourceDraftCardProps = {
+      sourceLimit: 50,
       sourceDrafts: [
         {
           id: "draft-custom-1",
@@ -368,6 +373,7 @@ describe("WatchlistSourcesCard filter suggestions", () => {
     const onAddGroup = vi.fn();
     const onAddSource = vi.fn();
     const props: WatchlistSourceDraftCardProps = {
+      sourceLimit: 50,
       sourceDrafts: [],
       sourceStatusByDraftId: {},
       catalogSources: [],
@@ -406,6 +412,7 @@ describe("WatchlistSourcesCard filter suggestions", () => {
 
 describe("WatchlistSourcesCard filter plan gating", () => {
   const base = (status: "unsaved" | "watching"): WatchlistSourceDraftCardProps => ({
+    sourceLimit: 50,
     sourceDrafts: [
       {
         id: "source-1",

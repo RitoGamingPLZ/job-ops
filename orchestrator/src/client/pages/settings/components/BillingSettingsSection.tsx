@@ -61,6 +61,7 @@ export function BillingSettingsSection({
   const spent = usage?.spentMills ?? 0;
   const percentage = credit ? Math.min(100, (spent / credit) * 100) : 0;
   const busy = isLoading || isBusy || !status;
+  const watchLimit = status?.plans.find((offer) => offer.plan === plan)?.watchSourceLimit;
 
   return (
     <SettingsSectionFrame mode="panel" title="Plan & Billing" value="billing">
@@ -78,6 +79,7 @@ export function BillingSettingsSection({
                   ? `Each month includes ${dollars(status.creditMills)} of usage.`
                   : ""}
               {status?.platformAiIncluded ? " AI is included." : " Connect your own AI provider."}
+              {watchLimit === undefined ? "" : ` You can watch up to ${watchLimit} companies.`}
             </p>
             {status?.subscription?.cancelAtPeriodEnd ? (
               <p className="text-sm text-warning">

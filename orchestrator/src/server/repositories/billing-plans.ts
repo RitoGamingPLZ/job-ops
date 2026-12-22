@@ -22,6 +22,7 @@ export async function updateBillingPlanRow(
   values: {
     priceCents: number;
     creditMills: number;
+    watchSourceLimit: number;
     stripePriceId: string | null;
     previousPriceIds: string[];
   },

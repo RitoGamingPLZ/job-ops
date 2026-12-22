@@ -163,6 +163,7 @@ beforeEach(() => {
 
   vi.mocked(api.getJobs).mockResolvedValue(makeJobsResponse([]) as never);
   watchlistSourcesState = {
+    sourceLimit: 50,
     catalogSources: [
       {
         id: "autodesk-workday",
