@@ -42,9 +42,14 @@ export const manifest: ExtractorManifest = {
       sites,
       searchTerms: context.searchTerms,
       locations,
-      location: context.settings.searchCities ?? context.settings.jobspyLocation,
+      // The run's own location wins: a search started through the API or MCP does not save
+      // settings first, so the saved ones may name another country or none.
+      location: context.locationIntent?.selectedCountry
+        ? undefined
+        : (context.settings.searchCities ?? context.settings.jobspyLocation),
       resultsWanted,
-      countryIndeed: context.settings.jobspyCountryIndeed,
+      countryIndeed:
+        context.locationIntent?.selectedCountry || context.settings.jobspyCountryIndeed,
       workplaceTypes: parseLegacyWorkplaceTypes(context.settings.workplaceTypes),
       onProgress: (event) => {
         if (context.shouldCancel?.()) return;
