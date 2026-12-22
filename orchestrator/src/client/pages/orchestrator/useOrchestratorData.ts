@@ -44,6 +44,7 @@ type PipelineTerminalSnapshot = {
 export type SelectedJobLoadState = "idle" | "loading" | "error";
 
 const ACTIVE_PIPELINE_STEPS: ReadonlySet<PipelineProgressStep> = new Set([
+  "queued",
   "crawling",
   "challenge_required",
   "importing",

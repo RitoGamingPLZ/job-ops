@@ -3,7 +3,7 @@ import { logger } from "@infra/logger";
 import { runWithRequestContext } from "@infra/request-context";
 import { sanitizeUnknown } from "@infra/sanitize";
 import { type ExtractorRegistry, getExtractorRegistry } from "@server/extractors/registry";
-import { getActivePipelineCount, getPipelineStatus, runPipeline } from "@server/pipeline/index";
+import { getPipelineStatus, runPipeline } from "@server/pipeline/index";
 import { reserveHostedUsage, settleHostedUsageReservation } from "@server/services/hosted-usage";
 import { ensurePipelineSearchTerms } from "@server/services/pipeline-search-terms";
 import { ensureUserHasLlmAccess } from "@server/services/server-credentials";
@@ -18,7 +18,7 @@ import {
 } from "@shared/location-domain.js";
 import { MAX_PIPELINE_RUN_BUDGET, normalizePipelineRunBudget } from "@shared/types";
 import { z } from "zod";
-import { saveRunRequest } from "./storage";
+import { clearQueuedRun, saveQueuedRun, saveRunRequest } from "./storage";
 
 export const pipelineSourceSchema = z.enum(
   PIPELINE_EXTRACTOR_SOURCE_IDS as [
@@ -128,11 +128,6 @@ export async function startRequestedPipeline(config: PipelineRunRequest, remembe
   if (getPipelineStatus().isRunning) {
     throw conflict("Pipeline is already running");
   }
-  if (getActivePipelineCount() >= readMaxConcurrentPipelines()) {
-    throw serviceUnavailable(
-      "Other searches are using the scrapers right now. Try again in a few minutes.",
-    );
-  }
 
   const searchTermsState = await ensurePipelineSearchTerms({
     requestedSearchTerms: config.searchTerms,
@@ -163,7 +158,20 @@ export async function startRequestedPipeline(config: PipelineRunRequest, remembe
     }
   }
 
-  // Start pipeline in background
+  launchPipeline(
+    { ...config, watchlistSelectedSourceIds: effectiveWatchlistSelectedSourceIds },
+    locationIntent,
+    pipelineUsage.reservation?.id ?? null,
+  );
+  return searchTermsState;
+}
+
+/** Starts an accepted search in the background; it waits its turn when every slot is taken. */
+export function launchPipeline(
+  config: PipelineRunRequest,
+  locationIntent: Awaited<ReturnType<typeof validateRequestedPipeline>>,
+  hostedUsageReservationId: string | null,
+): void {
   runWithRequestContext({}, () => {
     runPipeline(
       {
@@ -173,10 +181,13 @@ export async function startRequestedPipeline(config: PipelineRunRequest, remembe
         scoringInstructions: config.scoringInstructions,
         runBudget: config.runBudget,
         locationIntent,
-        watchlistSelectedSourceIds: effectiveWatchlistSelectedSourceIds,
+        watchlistSelectedSourceIds: config.watchlistSelectedSourceIds,
       },
       {
-        hostedUsageReservationId: pipelineUsage.reservation?.id ?? null,
+        hostedUsageReservationId,
+        // Remembered so a restart does not drop a search that was still waiting.
+        onQueued: () => saveQueuedRun({ config, hostedUsageReservationId }),
+        onDequeued: clearQueuedRun,
       },
     )
       .then((result) => {
@@ -190,9 +201,9 @@ export async function startRequestedPipeline(config: PipelineRunRequest, remembe
           error: sanitizeUnknown(error),
         });
         // It failed before the run could settle its own usage (settling twice does nothing).
-        if (pipelineUsage.reservation)
+        if (hostedUsageReservationId)
           await settleHostedUsageReservation({
-            reservationId: pipelineUsage.reservation.id,
+            reservationId: hostedUsageReservationId,
             usedUnits: 0,
           });
       })
@@ -200,10 +211,4 @@ export async function startRequestedPipeline(config: PipelineRunRequest, remembe
         logger.error("Could not refund a failed pipeline run", { error: sanitizeUnknown(error) });
       });
   });
-  return searchTermsState;
-}
-
-export function readMaxConcurrentPipelines(): number {
-  const parsed = Number.parseInt(process.env.MAX_CONCURRENT_PIPELINES ?? "", 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 3;
 }

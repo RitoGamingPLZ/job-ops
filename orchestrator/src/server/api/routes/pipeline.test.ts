@@ -108,7 +108,9 @@ describe("Pipeline API routes", () => {
     // Watchlist source, so it drops the manual run's Watchlist selection.
     expect(vi.mocked(runPipeline).mock.calls.at(-1)).toEqual([
       { ...firstCall?.[0], watchlistSelectedSourceIds: undefined },
-      firstCall?.[1],
+      expect.objectContaining({
+        hostedUsageReservationId: firstCall?.[1]?.hostedUsageReservationId,
+      }),
     ]);
     expect(runPipeline).toHaveBeenCalledTimes(2);
   });

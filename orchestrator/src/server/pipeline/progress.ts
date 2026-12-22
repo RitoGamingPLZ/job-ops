@@ -249,6 +249,13 @@ export function resetProgress(): void {
  * Helper to create progress updates for each step.
  */
 export const progressHelpers = {
+  queued: () =>
+    updateProgress({
+      step: "queued",
+      message: "Waiting for other searches to finish. Yours will start automatically.",
+      startedAt: new Date().toISOString(),
+    }),
+
   initializeFanout: (options: {
     roles: string[];
     tasks: Array<{ id: string; unitsPerRole: number }>;

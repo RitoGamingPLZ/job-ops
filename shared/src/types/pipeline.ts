@@ -229,6 +229,7 @@ export interface PipelineSearchPlanResponse {
 
 export type PipelineProgressStep =
   | "idle"
+  | "queued"
   | "crawling"
   | "challenge_required"
   | "importing"

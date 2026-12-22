@@ -5,19 +5,31 @@ import { runWithRequestContext } from "@infra/request-context";
 import { sanitizeUnknown } from "@infra/sanitize";
 import { isDemoMode } from "@server/config/demo";
 import { getActivePipelineCount, getPipelineStatus } from "@server/pipeline/index";
+import { readMaxConcurrentPipelines } from "@server/pipeline/run-queue";
 import * as pipelineRepo from "@server/repositories/pipeline";
 import * as settingsRepo from "@server/repositories/settings";
+import { refundHostedUsageReservation } from "@server/services/hosted-usage";
+import { ensureUserHasLlmAccess } from "@server/services/server-credentials";
+import { currentUserHasPermission } from "@server/services/user-permissions";
 import { getSystemAdminTenantId } from "@server/repositories/users";
 import { getPrivateDataScope, isHostedUserIsolationEnabled } from "@server/tenancy/private-scope";
 import { PIPELINE_EXTRACTOR_SOURCE_IDS } from "@shared/extractors";
 import { settingsRegistry } from "@shared/settings-registry";
 import {
-  readMaxConcurrentPipelines,
+  launchPipeline,
   runPipelineSchema,
   startRequestedPipeline,
+  validateRequestedPipeline,
 } from "./run-request";
 import { sleep } from "@server/utils/sleep";
-import { listRunRequestOwners, listScheduleOwners, loadRunRequest } from "./storage";
+import {
+  clearQueuedRun,
+  listQueuedRunOwners,
+  listRunRequestOwners,
+  listScheduleOwners,
+  loadQueuedRun,
+  loadRunRequest,
+} from "./storage";
 
 export function nextDailyFireTime(hour: number, now = new Date()): Date {
   const next = new Date(now);
@@ -127,6 +139,43 @@ function asOwner<T>(owner: Owner, fn: () => T): T {
     },
     fn,
   );
+}
+
+// A search still waiting after this long is dropped: the person has stopped expecting it.
+const QUEUED_RUN_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+
+/** Puts searches that were still waiting when the server stopped back in the queue. */
+export async function restoreQueuedPipelineRuns(now = new Date()): Promise<void> {
+  for (const owner of await listQueuedRunOwners()) {
+    try {
+      await asOwner(owner, async () => {
+        const queued = await loadQueuedRun();
+        // Removed first, so a run that cannot be restored is not retried on every boot.
+        await clearQueuedRun();
+        if (!queued || getPipelineStatus().isRunning) return;
+        const reservationId = queued.hostedUsageReservationId;
+        try {
+          if (now.getTime() - Date.parse(queued.queuedAt) > QUEUED_RUN_MAX_AGE_MS) {
+            throw new Error("Queued search expired");
+          }
+          await ensureUserHasLlmAccess();
+          const config = runPipelineSchema.parse(queued.config);
+          const locationIntent = await validateRequestedPipeline(config);
+          const canUseWatchlist = await currentUserHasPermission("watchlist");
+          launchPipeline(
+            canUseWatchlist ? config : { ...config, watchlistSelectedSourceIds: [] },
+            locationIntent,
+            reservationId,
+          );
+        } catch (error) {
+          if (reservationId) await refundHostedUsageReservation(reservationId);
+          throw error;
+        }
+      });
+    } catch (error) {
+      logger.warn("Queued search was not restored", { error: sanitizeUnknown(error) });
+    }
+  }
 }
 
 const CAPACITY_RETRY_DELAY_MS = 30_000;
