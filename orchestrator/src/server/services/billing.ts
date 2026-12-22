@@ -11,7 +11,12 @@ import {
 } from "@server/repositories/account-subscriptions";
 import * as usersRepo from "@server/repositories/users";
 import { getPrivateDataScope } from "@server/tenancy/private-scope";
-import type { AccountPlan, PaidPlan } from "@shared/types";
+import {
+  type AccountPlan,
+  FREE_CREDIT_STARTER_DIVISOR,
+  FREE_USERS_PER_STARTER,
+  type PaidPlan,
+} from "@shared/types";
 import Stripe from "stripe";
 
 const TENANT_METADATA_KEY = "jobops_tenant_id";
@@ -306,6 +311,15 @@ export async function updateBillingPlan(
     stripePriceId = input.stripePriceId;
     priceUsd = price.unit_amount / 100;
   }
+
+  // Checked on every edit: raising the free credit and lowering the Starter price both break it.
+  const freeCreditMills = plan === "free" ? input.creditMills : plans.free.creditMills;
+  const starterPriceMills = (plan === "starter" ? priceUsd : plans.starter.priceUsd) * 1_000;
+  const maxFreeMills = Math.floor(starterPriceMills / FREE_CREDIT_STARTER_DIVISOR);
+  if (freeCreditMills > maxFreeMills)
+    throw badRequest(
+      `The free credit can be at most $${(maxFreeMills / 1_000).toFixed(2)} (the Starter price ÷ ${FREE_CREDIT_STARTER_DIVISOR}), so one Starter subscription pays for ${FREE_USERS_PER_STARTER} free users.`,
+    );
 
   await updateBillingPlanRow(plan, {
     priceCents: Math.round(priceUsd * 100),

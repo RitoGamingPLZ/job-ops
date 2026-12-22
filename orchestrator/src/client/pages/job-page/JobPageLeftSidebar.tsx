@@ -1,4 +1,5 @@
 import { isAwaitingAiScore, PropertyRow, ScoreRing } from "@client/components";
+import { featureFlags } from "@shared/feature-flags";
 import type { Job } from "@shared/types.js";
 import {
   ClipboardList,
@@ -129,27 +130,30 @@ export const JobPageLeftSidebar: React.FC<JobPageLeftSidebarProps> = ({
         Views
       </div>
       <div className="space-y-0.5">
-        {memoryLinks.map(({ id: linkView, label, icon: Icon }) => {
-          const path =
-            linkView === "overview"
-              ? baseJobPath
-              : `${baseJobPath}/${linkView === "note" ? "notes" : linkView}`;
-          return (
-            <Button
-              asChild
-              key={linkView}
-              variant={activeMemoryView === linkView ? "outline" : "ghost"}
-              className={cn("h-8 w-full justify-between px-2 text-left text-[13px]")}
-            >
-              <Link to={path} state={navigationState}>
-                <span className="flex min-w-0 items-center gap-2">
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{label}</span>
-                </span>
-              </Link>
-            </Button>
-          );
-        })}
+        {memoryLinks
+          // Emails arrive through email sorting, which may be switched off.
+          .filter(({ id }) => id !== "emails" || featureFlags.emailSorting)
+          .map(({ id: linkView, label, icon: Icon }) => {
+            const path =
+              linkView === "overview"
+                ? baseJobPath
+                : `${baseJobPath}/${linkView === "note" ? "notes" : linkView}`;
+            return (
+              <Button
+                asChild
+                key={linkView}
+                variant={activeMemoryView === linkView ? "outline" : "ghost"}
+                className={cn("h-8 w-full justify-between px-2 text-left text-[13px]")}
+              >
+                <Link to={path} state={navigationState}>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{label}</span>
+                  </span>
+                </Link>
+              </Button>
+            );
+          })}
       </div>
     </section>
   </aside>

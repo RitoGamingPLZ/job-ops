@@ -4,7 +4,11 @@ import { runWithRequestContext } from "@infra/request-context";
 import { sanitizeUnknown } from "@infra/sanitize";
 import { type ExtractorRegistry, getExtractorRegistry } from "@server/extractors/registry";
 import { getPipelineStatus, runPipeline } from "@server/pipeline/index";
-import { reserveHostedUsage, settleHostedUsageReservation } from "@server/services/hosted-usage";
+import {
+  getBilledPlan,
+  reserveHostedUsage,
+  settleHostedUsageReservation,
+} from "@server/services/hosted-usage";
 import { ensurePipelineSearchTerms } from "@server/services/pipeline-search-terms";
 import { ensureUserHasLlmAccess } from "@server/services/server-credentials";
 import { currentUserHasPermission } from "@server/services/user-permissions";
@@ -16,7 +20,11 @@ import {
   LOCATION_WORKPLACE_TYPE_VALUES,
   planLocationSources,
 } from "@shared/location-domain.js";
-import { MAX_PIPELINE_RUN_BUDGET, normalizePipelineRunBudget } from "@shared/types";
+import {
+  FREE_PLAN_SEARCH_JOBS,
+  MAX_PIPELINE_RUN_BUDGET,
+  normalizePipelineRunBudget,
+} from "@shared/types";
 import { z } from "zod";
 import { clearQueuedRun, saveQueuedRun, saveRunRequest } from "./storage";
 
@@ -158,8 +166,10 @@ export async function startRequestedPipeline(config: PipelineRunRequest, remembe
     }
   }
 
+  // A free account's search looks for only as many jobs as its credit can score.
+  const runBudget = (await getBilledPlan()) === "free" ? FREE_PLAN_SEARCH_JOBS : config.runBudget;
   launchPipeline(
-    { ...config, watchlistSelectedSourceIds: effectiveWatchlistSelectedSourceIds },
+    { ...config, runBudget, watchlistSelectedSourceIds: effectiveWatchlistSelectedSourceIds },
     locationIntent,
     pipelineUsage.reservation?.id ?? null,
   );

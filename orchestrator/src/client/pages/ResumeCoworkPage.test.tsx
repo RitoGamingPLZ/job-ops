@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultV5ResumeData } from "../../server/services/resume-document/schema/v5";
+import { featureFlags } from "@shared/feature-flags";
 import { queryKeys } from "@/client/lib/queryKeys";
 
 const mocks = vi.hoisted(() => ({
@@ -147,10 +148,10 @@ vi.mock("@/client/components/cowork/JobMatchPanel", () => ({
   }: {
     onInsert: (bullet: { id: string; text: string }, id: string) => void;
     active: boolean;
-    onAskAi: (prompt: string) => void;
+    onAskAi?: (prompt: string) => void;
   }) => (
     <>
-      <button type="button" onClick={() => onAskAi("Close the Java gap")}>
+      <button type="button" onClick={() => onAskAi?.("Close the Java gap")}>
         Job match {active ? "active" : "idle"}
       </button>
       <button type="button" onClick={() => onInsert({ id: "duty", text: "Library duty" }, "exp")}>
@@ -212,7 +213,7 @@ vi.mock("@/client/components/cowork/ResumeEditor", () => ({
     onSaveLineToLibrary?: (target: import("@shared/types").SaveTarget) => void;
     document: ResumeV5Document;
     onChange: (document: ResumeV5Document) => void;
-    onAskAi: (ref: ResumeFocusRef) => void;
+    onAskAi?: (ref: ResumeFocusRef) => void;
   }) => {
     mocks.editorProps(extra);
     return (
@@ -234,9 +235,11 @@ vi.mock("@/client/components/cowork/ResumeEditor", () => ({
         >
           Save line to library
         </button>
-        <button type="button" onClick={() => onAskAi({ kind: "headline", label: "Headline" })}>
-          Ask AI
-        </button>
+        {onAskAi && (
+          <button type="button" onClick={() => onAskAi({ kind: "headline", label: "Headline" })}>
+            Ask AI
+          </button>
+        )}
         <input
           aria-label="Headline"
           value={document.basics.headline}
@@ -291,6 +294,8 @@ function mount(base = false, queryClient = new QueryClient(), search = "") {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  // Most of these tests cover the co-work chat, which is switched off by default.
+  featureFlags.coworkChat = true;
   mocks.warm.mockResolvedValue(undefined);
   mocks.getBase.mockResolvedValue({
     resumeJson: state().document,
@@ -339,6 +344,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  featureFlags.coworkChat = false;
 });
 
 async function selectOtherResume() {
@@ -920,6 +926,18 @@ describe("duty library insert", () => {
     expect(screen.getByText("Chat Close the Java gap")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Library" }));
     expect(screen.queryByRole("button", { name: "Job match active" })).not.toBeInTheDocument();
+  });
+});
+
+describe("resume co-work chat switched off", () => {
+  it("shows no chat and no Ask AI buttons while the chat is off", async () => {
+    featureFlags.coworkChat = false;
+    mount();
+    await screen.findByLabelText("Headline");
+    expect(screen.queryByRole("tab", { name: "Chat" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Co-work chat")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask AI" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Library & match" })).toBeInTheDocument();
   });
 });
 

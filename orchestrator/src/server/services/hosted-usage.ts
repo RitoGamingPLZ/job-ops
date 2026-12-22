@@ -5,11 +5,14 @@ import { db, schema } from "@server/db";
 import { getPrivateDataScope } from "@server/tenancy/private-scope";
 import {
   type AccountEntitlements,
+  type AccountPlan,
   ACTION_PRICE_MILLS,
   HOSTED_USAGE_ACTIONS,
   type HostedUsageAction,
   type HostedUsageActionSummary,
   type HostedUsageSummary,
+  PLAN_ACTION_LIMITS,
+  PLAN_LABELS,
 } from "@shared/types";
 import { and, eq, lt } from "drizzle-orm";
 import { getEntitlementsFor } from "./account-entitlements";
@@ -240,6 +243,27 @@ function ensureCounter(
   return counter;
 }
 
+/** How many more of an action the plan allows this month by count, or null when it sets no count. */
+function planAllowance(
+  plan: AccountPlan,
+  action: HostedUsageAction,
+  counter: Pick<UsageCounterRow, "usedUnits" | "reservedUnits"> | undefined,
+): number | null {
+  const limit = PLAN_ACTION_LIMITS[plan]?.[action];
+  if (limit === undefined) return null;
+  return Math.max(0, limit - (counter?.usedUnits ?? 0) - (counter?.reservedUnits ?? 0));
+}
+
+const LIMITED_USE_NAMES: Partial<Record<HostedUsageAction, [string, string]>> = {
+  pipeline_run: ["search", "searches"],
+};
+
+function planLimitMessage(plan: AccountPlan, action: HostedUsageAction): string {
+  const limit = PLAN_ACTION_LIMITS[plan]?.[action] ?? 0;
+  const [one, many] = LIMITED_USE_NAMES[action] ?? [action, action];
+  return `The ${PLAN_LABELS[plan]} plan includes ${limit} ${limit === 1 ? one : many} a month, and this month's is used. Upgrade to Starter for more.`;
+}
+
 /** Mills already spent or set aside this month, over every action. */
 function spentMills(rows: Pick<UsageCounterRow, "action" | "usedUnits" | "reservedUnits">[]) {
   return rows.reduce(
@@ -267,6 +291,7 @@ function assertAllowance(args: {
   scope: UsageScope;
   counter: UsageCounterRow;
   creditMills: number;
+  plan: AccountPlan;
   action: HostedUsageAction;
   period: string;
   requestedUnits: number;
@@ -283,6 +308,19 @@ function assertAllowance(args: {
     reservedUnits: args.counter.reservedUnits,
     availableUnits: Math.max(0, Math.floor(left / price)),
   };
+
+  const allowed = planAllowance(args.plan, args.action, args.counter);
+  if (allowed !== null) {
+    snapshot.availableUnits = Math.min(snapshot.availableUnits ?? 0, allowed);
+    if (args.requestedUnits > allowed) {
+      throw unprocessableEntity(planLimitMessage(args.plan, args.action), {
+        action: args.action,
+        period: args.period,
+        requested: args.requestedUnits,
+        planLimit: PLAN_ACTION_LIMITS[args.plan]?.[args.action],
+      });
+    }
+  }
 
   if (args.requestedUnits * price > left) {
     throw unprocessableEntity(QUOTA_MESSAGE, {
@@ -400,6 +438,12 @@ function applyCounterDeltas(
   return { ...counter, usedUnits, reservedUnits, updatedAt };
 }
 
+/** The plan the current user's usage is billed against, or null when no limits apply to them. */
+export async function getBilledPlan(): Promise<AccountPlan | null> {
+  const scope = await resolveUsageScope();
+  return scope ? (await getEntitlementsFor(scope)).plan : null;
+}
+
 export async function getHostedUsageSummary(now: Date = new Date()): Promise<HostedUsageSummary> {
   const scope = await resolveUsageScope();
   const entitlements = scope ? await getEntitlementsFor(scope) : null;
@@ -430,18 +474,20 @@ export async function getHostedUsageSummary(now: Date = new Date()): Promise<Hos
   const rowByAction = new Map(rows.map((row) => [row.action, row]));
   const actions: HostedUsageActionSummary[] = HOSTED_USAGE_ACTIONS.map((action) => {
     const row = rowByAction.get(action);
-    const limitUnits = unitsBought(creditMills, action);
+    const planLimit = PLAN_ACTION_LIMITS[entitlements.plan]?.[action];
+    const limitUnits = Math.min(unitsBought(creditMills, action), planLimit ?? Infinity);
     const usedUnits = row?.usedUnits ?? 0;
     const reservedUnits = row?.reservedUnits ?? 0;
+    const allowed = planAllowance(entitlements.plan, action, row) ?? Infinity;
     return {
       action,
       period,
       usedUnits,
       reservedUnits,
       limitUnits,
-      availableUnits: Math.max(
-        0,
-        Math.floor((creditMills - spentMills(rows)) / ACTION_PRICE_MILLS[action]),
+      availableUnits: Math.min(
+        allowed,
+        Math.max(0, Math.floor((creditMills - spentMills(rows)) / ACTION_PRICE_MILLS[action])),
       ),
     };
   });
@@ -490,6 +536,7 @@ async function checkHostedUsageAllowance(
       tx,
       scope,
       creditMills,
+      plan: entitlements.plan,
       counter,
       action: args.action,
       period,
@@ -571,6 +618,7 @@ export async function reserveHostedUsage(args: {
       tx,
       scope,
       creditMills,
+      plan: entitlements.plan,
       counter,
       action: args.action,
       period,

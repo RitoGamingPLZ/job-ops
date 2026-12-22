@@ -271,5 +271,17 @@ describe("MCP and agent access", () => {
     expect(isAgentRoute("GET", "/api/jobs/abc")).toBe(true);
     expect(isAgentRoute("GET", "/api/jobs/abc/emails")).toBe(false);
     expect(isAgentRoute("POST", "/api/apply/attempts/abc/approve")).toBe(false);
+    expect(isAgentRoute("POST", "/api/design-resume/import/file")).toBe(true);
+    expect(isAgentRoute("PATCH", "/api/design-resume")).toBe(false);
+  });
+
+  it("tells a new user's agent to ask for a resume, and takes it as text", async () => {
+    const client = await connect((await createKey(await guest("dana"))).token);
+    expect(client.getInstructions()).toContain("ask them for their resume");
+    expect((await callTool(client, "import_resume", { text: "  " })).text).toBe("text is required");
+    // The request reaches the importer (no AI model is set up in tests), not an access error.
+    const imported = await callTool(client, "import_resume", { text: "Dana Lee\nEngineer" });
+    expect(imported.isError).toBe(true);
+    expect(imported.text).not.toMatch(/Agent keys cannot use this|Only PDF/);
   });
 });

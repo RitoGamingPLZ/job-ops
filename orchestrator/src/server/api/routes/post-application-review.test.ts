@@ -12,6 +12,8 @@ describe("Post-Application Review Workflow API", () => {
 
   beforeEach(async () => {
     ({ server, baseUrl, closeDb, tempDir } = await startServer());
+    // Email sorting is switched off for everyone; these tests cover it for when it comes back.
+    (await import("@shared/feature-flags")).featureFlags.emailSorting = true;
   });
 
   afterEach(async () => {

@@ -7,6 +7,8 @@ sidebar_position: 3
 
 The Tracking Inbox monitors Gmail for job-application responses and updates timelines.
 
+**Switched off for now.** Email sorting is off for everyone: the Tracking Inbox, its Gmail connection and the **Emails** tab on job pages are hidden, and the server refuses its requests. Emails sorted earlier stay on their jobs. To bring it back, set `emailSorting` to `true` in `shared/src/feature-flags.ts`.
+
 ![Tracking Inbox review queue](/img/features/tracking-inbox.png)
 
 ## Overview

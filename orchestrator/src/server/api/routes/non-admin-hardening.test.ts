@@ -110,6 +110,7 @@ describe("non-admin hardening", () => {
   });
 
   it("keeps server-wide controls admin-only", async () => {
+    (await import("@shared/feature-flags")).featureFlags.emailSorting = true;
     for (const [method, path] of [
       ["POST", "/api/pipeline/challenge-viewer"],
       ["POST", "/api/pipeline/solve-challenge"],

@@ -1,3 +1,4 @@
+import { featureFlags } from "@shared/feature-flags";
 import { DEFAULT_USER_PERMISSIONS } from "@shared/types";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
@@ -123,6 +124,7 @@ describe("App demo banner", () => {
   );
 
   it("redirects hosted users away from Tracking Inbox", () => {
+    featureFlags.emailSorting = true;
     vi.mocked(useDemoInfo).mockReturnValue({
       demoMode: false,
       resetCadenceHours: 6,
@@ -149,7 +151,31 @@ describe("App demo banner", () => {
     );
 
     expect(screen.getByText("overview")).toBeInTheDocument();
+    featureFlags.emailSorting = false;
   });
+});
+
+it("keeps everyone out of Tracking Inbox while email sorting is off", () => {
+  vi.mocked(useDemoInfo).mockReturnValue(null);
+  render(
+    <AppModeContext.Provider
+      value={{
+        appMode: "local",
+        isPending: false,
+        isSystemAdmin: false,
+        isAdminConsole: false,
+        permissions: { ...DEFAULT_USER_PERMISSIONS, emailTracking: true },
+      }}
+    >
+      <MemoryRouter initialEntries={["/tracking-inbox"]}>
+        <App />
+        <LocationProbe />
+      </MemoryRouter>
+    </AppModeContext.Provider>,
+  );
+
+  expect(screen.queryByText("tracking-inbox")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Current path")).not.toHaveTextContent("/tracking-inbox");
 });
 
 function LocationProbe() {

@@ -157,8 +157,8 @@ describe("hosted usage service", () => {
         period: "2026-02",
         usedUnits: 6,
         reservedUnits: 0,
-        limitUnits: 50,
-        availableUnits: 44,
+        limitUnits: 100,
+        availableUnits: 94,
       });
       await expect(usageRowCounts()).resolves.toEqual({
         counters: 1,
@@ -180,14 +180,14 @@ describe("hosted usage service", () => {
       const summary = await service.getHostedUsageSummary();
       expect(summary.actions.find((action) => action.action === "tailoring")).toMatchObject({
         usedUnits: 7,
-        availableUnits: 3,
+        availableUnits: 33,
       });
     });
     await withUser("bob", async () => {
       const summary = await service.getHostedUsageSummary();
       expect(summary.actions.find((action) => action.action === "tailoring")).toMatchObject({
         usedUnits: 2,
-        availableUnits: 8,
+        availableUnits: 38,
       });
     });
   });
@@ -214,7 +214,7 @@ describe("hosted usage service", () => {
       expect(summary.actions.find((action) => action.action === "job_search")).toMatchObject({
         usedUnits: 0,
         reservedUnits: 10,
-        availableUnits: 40,
+        availableUnits: 90,
       });
 
       const settled = await service.settleHostedUsageReservation({
@@ -231,7 +231,7 @@ describe("hosted usage service", () => {
       expect(summary.actions.find((action) => action.action === "job_search")).toMatchObject({
         usedUnits: 6,
         reservedUnits: 0,
-        availableUnits: 44,
+        availableUnits: 94,
       });
 
       const second = await service.reserveHostedUsage({
@@ -249,7 +249,7 @@ describe("hosted usage service", () => {
       expect(summary.actions.find((action) => action.action === "job_search")).toMatchObject({
         usedUnits: 6,
         reservedUnits: 0,
-        availableUnits: 44,
+        availableUnits: 94,
       });
     });
   });
@@ -270,7 +270,7 @@ describe("hosted usage service", () => {
       expect(summary.actions.find((action) => action.action === "job_search")).toMatchObject({
         usedUnits: 2,
         reservedUnits: 0,
-        availableUnits: 48,
+        availableUnits: 98,
       });
     });
   });
@@ -291,7 +291,7 @@ describe("hosted usage service", () => {
       expect(summary.actions.find((action) => action.action === "job_search")).toMatchObject({
         usedUnits: 0,
         reservedUnits: 0,
-        availableUnits: 50,
+        availableUnits: 100,
       });
     });
   });
@@ -331,7 +331,7 @@ describe("hosted usage service", () => {
       expect(summary.actions.find((action) => action.action === "job_search")).toMatchObject({
         usedUnits: 0,
         reservedUnits: 10,
-        availableUnits: 40,
+        availableUnits: 90,
       });
     });
   });
@@ -342,21 +342,21 @@ describe("hosted usage service", () => {
     const service = await import("./hosted-usage");
 
     await withUser("alice", async () => {
-      await service.consumeHostedUsage({ action: "pipeline_run", units: 10 });
+      await service.consumeHostedUsage({ action: "job_search", units: 100 });
       await expect(
         service.requireHostedUsageAllowance({
-          action: "pipeline_run",
+          action: "job_search",
           units: 1,
         }),
       ).rejects.toMatchObject({
         status: 422,
         code: "UNPROCESSABLE_ENTITY",
         details: {
-          action: "pipeline_run",
+          action: "job_search",
           requested: 1,
-          priceUsd: 0.05,
+          priceUsd: 0.01,
           remainingUsd: 0,
-          creditUsd: 0.5,
+          creditUsd: 1,
         },
       });
     });
@@ -368,16 +368,50 @@ describe("hosted usage service", () => {
     const service = await import("./hosted-usage");
 
     await withUser("alice", async () => {
-      // $0.45 of the free $0.50 goes on writing, leaving too little for an application.
-      await service.consumeHostedUsage({ action: "tailoring", units: 9 });
+      // $0.85 of the free $1 goes on writing, leaving too little for an application.
+      await service.consumeHostedUsage({ action: "tailoring", units: 34 });
       await expect(service.consumeHostedUsage({ action: "application" })).rejects.toMatchObject({
         status: 422,
       });
-      await service.consumeHostedUsage({ action: "job_score", units: 10 });
+      await service.consumeHostedUsage({ action: "job_score", units: 15 });
 
       const summary = await service.getHostedUsageSummary();
-      expect(summary).toMatchObject({ creditMills: 500, spentMills: 500 });
+      expect(summary).toMatchObject({ creditMills: 1_000, spentMills: 1_000 });
       expect(summary.actions.every((action) => action.availableUnits === 0)).toBe(true);
+    });
+  });
+
+  it("gives a free account one search a month, and gives it back when the search is refunded", async () => {
+    enableHostedQuotas();
+    await createUser("alice");
+    const service = await import("./hosted-usage");
+    const users = await import("@server/repositories/users");
+    const searches = async () =>
+      (await service.getHostedUsageSummary()).actions.find(
+        (action) => action.action === "pipeline_run",
+      );
+
+    await withUser("alice", async () => {
+      expect(await service.getBilledPlan()).toBe("free");
+      expect(await searches()).toMatchObject({ limitUnits: 1, availableUnits: 1 });
+
+      const first = await service.reserveHostedUsage({ action: "pipeline_run" });
+      expect(await searches()).toMatchObject({ reservedUnits: 1, availableUnits: 0 });
+      // Credit is left, but the month's one search is taken.
+      await expect(service.reserveHostedUsage({ action: "pipeline_run" })).rejects.toMatchObject({
+        status: 422,
+        message: expect.stringContaining("Free plan includes 1 search a month"),
+      });
+
+      // A search that never ran hands its credit back, and the search with it.
+      await service.refundHostedUsageReservation(first.reservation?.id ?? "");
+      await service.reserveHostedUsage({ action: "pipeline_run" });
+
+      // A paid or granted plan has no count limit.
+      await users.setGrantedPlan("alice", "starter");
+      expect(await service.getBilledPlan()).toBe("starter");
+      await service.reserveHostedUsage({ action: "pipeline_run" });
+      await service.reserveHostedUsage({ action: "pipeline_run" });
     });
   });
 
@@ -389,13 +423,13 @@ describe("hosted usage service", () => {
 
     await withUser("alice", async () => {
       await expect(
-        service.consumeHostedUsage({ action: "application", units: 3 }),
+        service.consumeHostedUsage({ action: "application", units: 6 }),
       ).rejects.toMatchObject({ status: 422 });
       await users.setGrantedPlan("alice", "starter");
-      await service.consumeHostedUsage({ action: "application", units: 3 });
+      await service.consumeHostedUsage({ action: "application", units: 6 });
       expect(await service.getHostedUsageSummary()).toMatchObject({
-        creditMills: 10_000,
-        spentMills: 600,
+        creditMills: 15_000,
+        spentMills: 1_200,
       });
     });
   });
@@ -409,7 +443,7 @@ describe("hosted usage service", () => {
     const { saveSubscriptionState } = await import("@server/repositories/account-subscriptions");
 
     await withUser("alice", async () => {
-      await service.reserveHostedUsage({ action: "tailoring", units: 10 });
+      await service.reserveHostedUsage({ action: "tailoring", units: 40 });
       await expect(service.consumeHostedUsage({ action: "job_score" })).rejects.toMatchObject({
         status: 422,
       });
@@ -417,7 +451,7 @@ describe("hosted usage service", () => {
         .set({ createdAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString() })
         .run();
       await service.consumeHostedUsage({ action: "job_score" });
-      expect(await service.getHostedUsageSummary()).toMatchObject({ spentMills: 5 });
+      expect(await service.getHostedUsageSummary()).toMatchObject({ spentMills: 10 });
 
       await saveSubscriptionState({
         scope: { tenantId: "tenant_default", userId: "alice" },
@@ -432,7 +466,7 @@ describe("hosted usage service", () => {
       expect(await service.getHostedUsageSummary()).toMatchObject({
         period: "sub-2000000000",
         spentMills: 0,
-        creditMills: 20_000,
+        creditMills: 40_000,
       });
     });
   });
@@ -449,7 +483,7 @@ describe("hosted usage service", () => {
         .set({ createdAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString() })
         .run();
       await service.consumeHostedUsage({ action: "job_score" });
-      expect(await service.getHostedUsageSummary()).toMatchObject({ spentMills: 5 });
+      expect(await service.getHostedUsageSummary()).toMatchObject({ spentMills: 10 });
 
       const settle = () =>
         service.settleHostedUsageReservation({
@@ -458,7 +492,7 @@ describe("hosted usage service", () => {
         });
       expect(await settle()).toMatchObject({ status: "settled", usedUnits: 1 });
       await settle();
-      expect(await service.getHostedUsageSummary()).toMatchObject({ spentMills: 55 });
+      expect(await service.getHostedUsageSummary()).toMatchObject({ spentMills: 60 });
     });
   });
 
@@ -515,7 +549,7 @@ describe("hosted usage service", () => {
       expect(summary.actions.find((action) => action.action === "job_search")).toMatchObject({
         usedUnits: 0,
         reservedUnits: 3,
-        availableUnits: 47,
+        availableUnits: 97,
       });
     });
   });
@@ -533,7 +567,7 @@ describe("hosted usage service", () => {
         (await service.getHostedUsageSummary()).actions.find(
           (action) => action.action === "job_search",
         ),
-      ).toMatchObject({ limitUnits: 50, availableUnits: 10 });
+      ).toMatchObject({ limitUnits: 100, availableUnits: 60 });
 
       await saveSubscriptionState({
         scope: { tenantId: "tenant_default", userId: "alice" },
@@ -549,7 +583,7 @@ describe("hosted usage service", () => {
         (await service.getHostedUsageSummary()).actions.find(
           (action) => action.action === "job_search",
         ),
-      ).toMatchObject({ limitUnits: 2_000, availableUnits: 2_000 });
+      ).toMatchObject({ limitUnits: 4_000, availableUnits: 4_000 });
 
       await saveSubscriptionState({
         scope: { tenantId: "tenant_default", userId: "alice" },
@@ -565,7 +599,7 @@ describe("hosted usage service", () => {
         (await service.getHostedUsageSummary()).actions.find(
           (action) => action.action === "job_search",
         ),
-      ).toMatchObject({ limitUnits: 50, availableUnits: 10 });
+      ).toMatchObject({ limitUnits: 100, availableUnits: 60 });
     });
   });
 });

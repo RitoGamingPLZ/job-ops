@@ -3,7 +3,13 @@
  * tenant scoping and usage limits apply to agents exactly as they do to the web app. The `routes`
  * listed here are also the only ones an agent key can reach (see `isAgentRoute`).
  */
-import { APPLICATION_STAGES, isTargeted, type Job } from "@shared/types";
+import {
+  ACTION_PRICE_MILLS,
+  APPLICATION_STAGES,
+  type HostedUsageAction,
+  isTargeted,
+  type Job,
+} from "@shared/types";
 
 export interface ApiReply {
   status: number;
@@ -33,6 +39,10 @@ const object = (properties: Record<string, unknown>, required: string[] = []) =>
   ...(required.length ? { required } : {}),
 });
 const stringList = { type: "array", items: { type: "string" } };
+
+/** A use's price in dollars, as tool descriptions show it: $0.01, $0.025, $0.20. */
+const price = (action: HostedUsageAction) =>
+  `$${(ACTION_PRICE_MILLS[action] / 1_000).toFixed(3).replace(/0$/, "")}`;
 
 const jobId = { jobId: string("Job id, from list_jobs.") };
 
@@ -80,7 +90,7 @@ export const MCP_TOOLS: McpTool[] = [
   ),
   call(
     "subscribe",
-    "Get a secure checkout link for a monthly plan: starter ($10) or pro ($20), each giving that much usage credit. Per use: job scored $0.005, search run $0.05 plus $0.01 per job source, tailored resume $0.05, application $0.20. Give the link to the user to pay.",
+    `Get a secure checkout link for a monthly plan, starter or pro. get_account lists each plan's price, and a plan gives that much usage credit a month. A free account gets one search a month, of about 80 jobs. Per use: job scored ${price("job_score")}, search run ${price("pipeline_run")} plus ${price("job_search")} per job source, tailored resume ${price("tailoring")}, application ${price("application")}. Give the link to the user to pay.`,
     "POST /api/billing/checkout",
     object({ plan: { type: "string", enum: ["starter", "pro"] } }, ["plan"]),
   ),
@@ -213,6 +223,25 @@ export const MCP_TOOLS: McpTool[] = [
   ),
 
   // ---- Resumes ----
+  {
+    name: "import_resume",
+    description: `Set up a new user from their resume: it becomes their base resume, and its roles, duties, projects, skills and education become their career library. Ask the user for their resume first. Pass it as plain text: if they attach a PDF or Word file, read it and pass its full text. It replaces any base resume they already have, so for an existing user only do this when they ask. Takes ${price("tailoring")} of credit. Then call list_career_library and check the facts with the user.`,
+    inputSchema: object({ text: string("The whole resume as plain text.") }, ["text"]),
+    routes: ["POST /api/design-resume/import/file"],
+    run: async (args, context) => {
+      const text = typeof args.text === "string" ? args.text.trim() : "";
+      if (!text) throw new Error("text is required");
+      await context.api("POST", "/api/design-resume/import/file", {
+        fileName: "resume.txt",
+        mediaType: "text/plain",
+        dataBase64: Buffer.from(text, "utf8").toString("base64"),
+      });
+      return {
+        imported: true,
+        next: "Call list_career_library and check the facts with the user before searching or tailoring.",
+      };
+    },
+  },
   {
     name: "tailor_resume",
     description:

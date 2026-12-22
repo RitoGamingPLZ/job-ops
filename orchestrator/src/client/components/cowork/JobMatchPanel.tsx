@@ -90,7 +90,8 @@ type Props = {
   getDocument: () => ResumeV5Document;
   targets: { id: string; label: string }[];
   onInsert: (bullet: BulletReference, experienceId: string) => void;
-  onAskAi: (prompt: string) => void;
+  /** Without it there is no "Ask AI" button. */
+  onAskAi?: (prompt: string) => void;
   onFocusRef: (ref: ResumeFocusRef) => void;
 };
 export function JobMatchPanel({
@@ -218,7 +219,7 @@ export function JobMatchPanel({
               </DropdownMenu>
             </div>
           ))}
-        {(r.status === "missing" || r.status === "partial") && (
+        {onAskAi && (r.status === "missing" || r.status === "partial") && (
           <Button
             size="sm"
             variant="outline"

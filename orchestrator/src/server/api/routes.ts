@@ -2,6 +2,9 @@
  * API routes for the orchestrator.
  */
 
+import { notFound } from "@infra/errors";
+import { fail } from "@infra/http";
+import { featureFlags } from "@shared/feature-flags";
 import { Router } from "express";
 import {
   heavyActionLimiter,
@@ -87,6 +90,11 @@ apiRouter.use("/demo", demoRouter);
 apiRouter.use("/settings", settingsRouter);
 apiRouter.use("/settings/gemini-usage", geminiUsageRouter);
 apiRouter.use("/pipeline", pipelineRouter);
+// Email sorting is switched off for everyone; see featureFlags.emailSorting.
+apiRouter.use("/post-application", (_req, res, next) => {
+  if (featureFlags.emailSorting) next();
+  else fail(res, notFound("Email sorting is turned off."));
+});
 apiRouter.use("/post-application", requirePermissionMiddleware("emailTracking"));
 apiRouter.use("/post-application", postApplicationProvidersRouter);
 apiRouter.use("/post-application", postApplicationReviewRouter);

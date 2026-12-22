@@ -26,7 +26,9 @@ export function deriveExtractorLimits(args: {
   searchTerms: string[];
   sources: readonly string[];
 }): ExtractorLimits {
-  const budget = normalizePipelineRunBudget(args.budget);
+  // Budgets people choose are held to MIN_PIPELINE_RUN_BUDGET where they come in; a smaller one is
+  // set by the server, such as the free plan's search, and is kept.
+  const budget = Math.min(MAX_PIPELINE_RUN_BUDGET, Math.max(1, Math.round(args.budget)));
   const termCount = Math.max(1, args.searchTerms.length);
   const perTermSources = [
     "indeed",

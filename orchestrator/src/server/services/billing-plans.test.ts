@@ -26,9 +26,12 @@ describe("billing plans", () => {
 
   it("starts from the seeded rows and takes a missing price ID from the environment once", async () => {
     const { getBillingPlans } = await import("./billing-plans");
-    expect((await getBillingPlans()).starter).toMatchObject({
-      priceUsd: 10,
-      creditMills: 10_000,
+    const seeded = await getBillingPlans();
+    expect(seeded.free).toMatchObject({ priceUsd: 0, creditMills: 1_000 });
+    expect(seeded.pro).toMatchObject({ priceUsd: 40, creditMills: 40_000 });
+    expect(seeded.starter).toMatchObject({
+      priceUsd: 15,
+      creditMills: 15_000,
       stripePriceId: "price_env_starter",
     });
 
@@ -57,6 +60,35 @@ describe("billing plans", () => {
     await expect(
       updateBillingPlan("pro", { creditMills: 1, stripePriceId: "price_new" }, stripe(price())),
     ).rejects.toThrow("Another plan");
+  });
+
+  it("keeps the free credit at most a tenth of the Starter price", async () => {
+    const { getBillingPlans } = await import("./billing-plans");
+    const { updateBillingPlan } = await import("./billing");
+
+    // A $15 Starter allows up to $1.50 of free credit; the seeded $1 is inside it.
+    expect((await getBillingPlans()).free.creditMills).toBe(1_000);
+    await updateBillingPlan("free", { creditMills: 1_500 });
+    await expect(updateBillingPlan("free", { creditMills: 1_501 })).rejects.toThrow(
+      "at most $1.50 (the Starter price ÷ 10)",
+    );
+    // A cheaper Starter price would leave the free credit above the line.
+    await expect(
+      updateBillingPlan(
+        "starter",
+        { creditMills: 8_000, stripePriceId: "price_cheap" },
+        stripe(price({ unit_amount: 800 })),
+      ),
+    ).rejects.toThrow("at most $0.80");
+    expect((await getBillingPlans()).starter.priceUsd).toBe(15);
+    // A dearer one makes room for more.
+    await updateBillingPlan(
+      "starter",
+      { creditMills: 20_000, stripePriceId: "price_dear" },
+      stripe(price({ unit_amount: 2_000 })),
+    );
+    await updateBillingPlan("free", { creditMills: 2_000 });
+    expect((await getBillingPlans()).free.creditMills).toBe(2_000);
   });
 
   it.each([

@@ -43,6 +43,8 @@ Typical use cases:
 
 ### Resume suggestions in co-work chat
 
+**Switched off for now.** Co-work chat and its **Ask AI** buttons are hidden in the resume editor. To bring them back, set `coworkChat` to `true` in `shared/src/feature-flags.ts`. Ghostwriter on the job page still works.
+
 Open a job resume at `/resumes/<jobId>` to chat beside the [co-work resume editor](/docs/next/features/design-resume). Ask, for example, “Include my degree and reorder the project points for this job.” Chat proposes changes for you to review and accept.
 
 Suggestions can include or exclude library items; add a new fact to the library; save an edited linked item to the library; add, remove, or reorder resume entries; edit experience bullets, project points, introductions, the headline, summary, and entry fields; or update skill keywords.
