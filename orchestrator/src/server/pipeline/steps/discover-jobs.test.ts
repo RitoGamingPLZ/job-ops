@@ -124,6 +124,10 @@ describe("discoverJobsStep", () => {
         : null;
     });
 
+  /** Writes to the user's own entries; shareable sources also write a shared one. */
+  const ownWrites = () =>
+    scrapeCache.write.mock.calls.filter(([input]) => !String(input.scrapeKey).startsWith("*:"));
+
   const cachedJob = {
     source: "linkedin",
     title: "Engineer",
@@ -188,9 +192,9 @@ describe("discoverJobsStep", () => {
       "https://example.com/engineer",
     ]);
     // Only the freshly scraped term is written back, under its own key.
-    expect(scrapeCache.write).toHaveBeenCalledTimes(1);
-    expect(scrapeCache.write.mock.calls[0]?.[0].scrapeKey).toContain("|designer|");
-    expect(scrapeCache.write.mock.calls[0]?.[0].jobs).toEqual([jobFor("designer")]);
+    expect(ownWrites()).toHaveLength(1);
+    expect(ownWrites()[0]?.[0].scrapeKey).toContain("|designer|");
+    expect(ownWrites()[0]?.[0].jobs).toEqual([jobFor("designer")]);
   });
 
   it("calls the extractor once per uncached term so each term gets its own entry", async () => {
@@ -211,7 +215,7 @@ describe("discoverJobsStep", () => {
       ["Designer"],
     ]);
     expect(result.discoveredJobs).toHaveLength(2);
-    expect(scrapeCache.write).toHaveBeenCalledTimes(2);
+    expect(ownWrites()).toHaveLength(2);
   });
 
   it("keeps the terms already collected when a later term fails", async () => {
@@ -232,7 +236,7 @@ describe("discoverJobsStep", () => {
     ]);
     expect(result.sourceErrors).toEqual([expect.stringContaining("rate limited")]);
     // The finished term is cached for the retry; the failed one is not.
-    expect(scrapeCache.write).toHaveBeenCalledTimes(1);
+    expect(ownWrites()).toHaveLength(1);
   });
 
   it("caches Hiring Cafe as one run because its checkpoints index the full term list", async () => {
@@ -1722,5 +1726,56 @@ describe("discoverJobsStep", () => {
     } finally {
       setRemoteContainerExtractorRunner(null);
     }
+  });
+
+  it("shares one JobSpy scrape between users searching for the same thing at once", async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const run = vi.fn(async (context: ExtractorRuntimeContext) => {
+      await gate;
+      return { success: true, jobs: [jobFor(context.searchTerms[0] as string)] };
+    });
+    await setUpJobspy(run, { terms: ["shared"] });
+    const searchAs = (tenantId: string) =>
+      runWithRequestContext({ tenantId, userId: `user-${tenantId}` }, () =>
+        discoverJobsStep({
+          mergedConfig: { ...baseConfig, sources: ["linkedin"] },
+          includeWatchlist: false,
+        }),
+      );
+
+    const both = Promise.all([searchAs("tenant-a"), searchAs("tenant-b")]);
+    await vi.waitFor(() => expect(scrapeCache.read).toHaveBeenCalledTimes(4));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    finish();
+    const [first, second] = await both;
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(first.discoveredJobs).toEqual(second.discoveredJobs);
+    expect(first.discoveredJobs[0]).not.toBe(second.discoveredJobs[0]);
+    // Each user gets their own entry plus the shared one.
+    const keys = scrapeCache.write.mock.calls.map(([input]) => input.scrapeKey as string);
+    expect(new Set(keys.map((key) => key.split(":")[0]))).toEqual(
+      new Set(["tenant-a", "tenant-b", "*"]),
+    );
+  });
+
+  it("never reads or writes a shared entry for extractors that are not shareable", async () => {
+    const run = vi.fn(async () => ({ success: true, jobs: [jobFor("solo")] }));
+    await setUpJobspy(run, { terms: ["solo"], id: "adzuna" });
+
+    await discoverJobsStep({
+      mergedConfig: { ...baseConfig, sources: ["linkedin"] },
+      includeWatchlist: false,
+    });
+
+    const keys = [
+      ...scrapeCache.read.mock.calls.map(([key]) => key as string),
+      ...scrapeCache.write.mock.calls.map(([input]) => input.scrapeKey as string),
+    ];
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.filter((key) => key.startsWith("*:"))).toEqual([]);
   });
 });

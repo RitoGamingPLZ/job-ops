@@ -3,7 +3,7 @@ import { getBlobStore } from "@infra/blob-store";
 import { logger } from "@infra/logger";
 import { sanitizeUnknown } from "@infra/sanitize";
 import { getActiveTenantId } from "@server/tenancy/context";
-import type { CreateJobInput } from "@shared/types";
+import type { CreateJobInput, ExtractorRunResult } from "@shared/types";
 import { and, desc, eq, inArray, lt, ne } from "drizzle-orm";
 import { db, schema } from "../db";
 import { buildScrapeKey } from "./scrape-coordinator";
@@ -118,6 +118,80 @@ export function buildTermCacheKey(input: {
     title: input.term,
     location: "",
   });
+}
+
+/**
+ * Extractors whose results depend only on the search itself, so one user's scrape is a complete
+ * answer for another. An extractor belongs here only if it reads no credential, no per-user
+ * setting beyond the non-secret ones in the key, and not the jobs the user already imported.
+ */
+const SHAREABLE_MANIFEST_IDS: ReadonlySet<string> = new Set(["jobspy"]);
+
+export function isShareableExtractor(manifestId: string): boolean {
+  return SHAREABLE_MANIFEST_IDS.has(manifestId);
+}
+
+/**
+ * The key for one term's results shared by every user. Unlike the per-user key it includes the
+ * result limits, so nobody receives more jobs than their own run asked for. `settings` must be
+ * the non-secret settings the extractor runs with.
+ */
+export function buildSharedTermCacheKey(input: {
+  manifestId: string;
+  sources: string[];
+  term: string;
+  locationIntent: unknown;
+  settings: Record<string, string>;
+}): string {
+  return buildScrapeKey({
+    // "*" cannot be a tenant id, so shared and per-user entries never collide.
+    source: `*:${input.manifestId}:term`,
+    target: fingerprintOf({
+      sources: [...input.sources].sort(),
+      location: input.locationIntent ?? null,
+      settings: sortedRecord(input.settings),
+    }),
+    title: input.term,
+    location: "",
+  });
+}
+
+const scrapesInFlight = new Map<string, Promise<ExtractorRunResult | null>>();
+
+/**
+ * Lets searches that ask for the same shared scrape at the same moment make it once. Only a clean,
+ * complete, non-empty answer is handed to the others; otherwise each makes its own request, so one
+ * user's cancellation or timeout never becomes another's failure.
+ */
+export async function coalesceScrape(
+  sharedKey: string,
+  run: () => Promise<ExtractorRunResult>,
+): Promise<ExtractorRunResult> {
+  const pending = scrapesInFlight.get(sharedKey);
+  if (pending) {
+    const shared = await pending;
+    // A copy each: later pipeline steps annotate the job objects they are given.
+    return shared ? structuredClone(shared) : run();
+  }
+  const result = run();
+  scrapesInFlight.set(
+    sharedKey,
+    result.then(
+      (value) =>
+        value.success &&
+        !value.challengeRequired &&
+        !value.sourceErrors?.length &&
+        value.jobs.length > 0
+          ? structuredClone(value)
+          : null,
+      () => null,
+    ),
+  );
+  try {
+    return await result;
+  } finally {
+    scrapesInFlight.delete(sharedKey);
+  }
 }
 
 function blobKeyFor(scrapeKey: string): string {
