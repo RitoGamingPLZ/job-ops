@@ -1267,6 +1267,10 @@ export class ScrapeCoordinatorDO extends DurableObject<Env> {
 const CONTAINER_START_TIMEOUT_MS = 120_000;
 const CONTAINER_EXIT_GRACE_MS = 1_000;
 const CONTAINER_INACTIVITY_TIMEOUT_MS = 5 * 60_000;
+// Memory is billed while a container idles. A search asks for its terms back to back, so a short
+// tail keeps the container warm through a run without paying for minutes of nothing afterwards.
+const EXTRACTOR_INACTIVITY_TIMEOUT_MS = 60_000;
+const EXTRACTOR_WORKER_ENTRYPOINT = ["node", "--import", "tsx", "src/server/extractor-worker.ts"];
 const CONTAINER_READY_POLL_MS = 200;
 const CONTAINER_READY_PROBE_TIMEOUT_MS = 1_500;
 const PDF_WORKER_ENTRYPOINT = ["node", "/app/orchestrator/dist/pdf-worker/pdf-worker.mjs"];
@@ -1303,6 +1307,14 @@ function isApplyRequest(request: Request): boolean {
   return new URL(request.url).pathname.startsWith("/internal/apply/");
 }
 
+/**
+ * The pipeline's per-source scrapers (`extractor-<manifest>-<slot>`). Each runs one search at a
+ * time in a lean worker, so "basic" (1/4 vCPU, 1 GiB) holds Node plus the Python scraper.
+ */
+function isExtractorContainer(name: string | undefined): boolean {
+  return name?.startsWith("extractor-") === true;
+}
+
 export class ScraperContainer extends DurableObject<Env> {
   private containerReady = false;
   private readyPromise: Promise<boolean> | null = null;
@@ -1312,9 +1324,15 @@ export class ScraperContainer extends DurableObject<Env> {
     const container = ctx?.container;
     if (container?.running) {
       void ctx.blockConcurrencyWhile(() =>
-        container.setInactivityTimeout(CONTAINER_INACTIVITY_TIMEOUT_MS),
+        container.setInactivityTimeout(this.inactivityTimeoutMs()),
       );
     }
+  }
+
+  private inactivityTimeoutMs(): number {
+    return isExtractorContainer(this.ctx.id?.name)
+      ? EXTRACTOR_INACTIVITY_TIMEOUT_MS
+      : CONTAINER_INACTIVITY_TIMEOUT_MS;
   }
 
   /** Polls /health until the Node server inside the container accepts connections. */
@@ -1388,14 +1406,16 @@ export class ScraperContainer extends DurableObject<Env> {
             ? { instance: "standard-1", entrypoint: APPLY_WORKER_ENTRYPOINT }
             : isCareersSiteRequest(request)
               ? { instance: "standard-1", entrypoint: CAREERS_WORKER_ENTRYPOINT }
-              : {}),
+              : isExtractorContainer(this.ctx.id?.name)
+                ? { instance: "basic", entrypoint: EXTRACTOR_WORKER_ENTRYPOINT }
+                : {}),
         env: {
           NODE_ENV: this.env.NODE_ENV ?? "production",
           PORT: String(portNumber),
           ...(internalSecret ? { INTERNAL_SYNC_SECRET: internalSecret } : {}),
         },
       });
-      await container.setInactivityTimeout(CONTAINER_INACTIVITY_TIMEOUT_MS);
+      await container.setInactivityTimeout(this.inactivityTimeoutMs());
     }
 
     // Confirm readiness on cold start or after an unexpected container exit without probing

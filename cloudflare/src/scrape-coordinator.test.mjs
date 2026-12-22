@@ -348,6 +348,7 @@ function makeContainerDO(env, options = {}) {
 
   const ctx = {
     container,
+    ...(options.name ? { id: { name: options.name } } : {}),
     blockConcurrencyWhile(fn) {
       return fn();
     },
@@ -650,4 +651,19 @@ test("jsonError honors request IDs and preserves response headers", async () => 
     },
     meta: { requestId: "worker-request" },
   });
+});
+
+test("per-source scrapers start small, run the lean extractor worker and idle briefly", async () => {
+  const scrape = () => new Request("http://scraper/scrape", { method: "POST", body: "{}" });
+  const extractor = makeContainerDO({}, { name: "extractor-jobspy-2" });
+  await extractor.instance.fetch(scrape());
+  assert.equal(extractor.starts[0].instance, "basic");
+  assert.equal(extractor.starts[0].entrypoint.at(-1), "src/server/extractor-worker.ts");
+  assert.deepEqual(extractor.timeoutCalls, [60_000]);
+
+  const pdf = makeContainerDO({}, { name: "pdf-render" });
+  await pdf.instance.fetch(
+    new Request("http://scraper/internal/render-pdf", { method: "POST", body: "{}" }),
+  );
+  assert.deepEqual(pdf.timeoutCalls, [300_000]);
 });

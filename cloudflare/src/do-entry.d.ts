@@ -85,6 +85,7 @@ declare module "*do-entry.mjs" {
     locationIntent?: unknown;
     sourceLocationPlan?: unknown;
     requestId?: string;
+    shouldCancel?: () => boolean;
   }
 
   export interface OnTaskDonePosting {

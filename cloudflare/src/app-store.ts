@@ -14,6 +14,7 @@ import {
   CAREERS_CRAWL_BUDGET_MS,
   CAREERS_CRAWL_CALL_TIMEOUT_MS,
 } from "../../orchestrator/src/server/watchlist/careers-site/crawl-budget";
+import { createSlotPool, extractorPoolSize } from "./slot-pool";
 import type { Env } from "./types";
 import {
   computeTableChecksum,
@@ -96,6 +97,16 @@ function toSqlValue(value: unknown): SqlStorageValue {
 
 export class AppStore extends DurableObject<Env> {
   private expressInitialized = false;
+  private readonly extractorPools = new Map<string, ReturnType<typeof createSlotPool>>();
+
+  private extractorPool(manifestId: string) {
+    let pool = this.extractorPools.get(manifestId);
+    if (!pool) {
+      pool = createSlotPool(extractorPoolSize(manifestId, this.env.JOBSPY_POOL_SIZE));
+      this.extractorPools.set(manifestId, pool);
+    }
+    return pool;
+  }
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -135,11 +146,18 @@ export class AppStore extends DurableObject<Env> {
         if (!namespace || !secret) {
           throw new Error("Scraper container or internal secret is not configured.");
         }
+        const slot = await this.extractorPool(request.manifestId).acquire();
+        // A search cancelled while it waited for a container has nothing left to ask for.
+        if (request.shouldCancel?.()) {
+          slot.release();
+          return { success: false, jobs: [], error: "Cancelled while waiting for a scraper" };
+        }
+        // Starts after the wait, so queueing for a container does not eat the scrape's own time.
         const signal = AbortSignal.timeout(EXTRACTOR_RUN_TIMEOUT_MS);
         try {
           const response = await this.postToScraperContainer({
             namespace,
-            name: `extractor-${request.manifestId}`,
+            name: `extractor-${request.manifestId}-${slot.index}`,
             path: "/scrape",
             secret,
             requestId: request.requestId,
@@ -195,6 +213,8 @@ export class AppStore extends DurableObject<Env> {
             throw new Error("Scraper container timed out.");
           }
           throw error;
+        } finally {
+          slot.release();
         }
       },
       // Careers sites need a browser, which only the scraper container has. It is stateless: the
