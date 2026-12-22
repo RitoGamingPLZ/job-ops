@@ -32,6 +32,7 @@ const sidebars: SidebarsConfig = {
         "features/multi-select-and-bulk-actions",
         "features/orchestrator",
         "features/settings",
+        "features/llm-tracing",
         "features/design-resume",
         "features/resume-pdf",
         "features/in-progress-board",

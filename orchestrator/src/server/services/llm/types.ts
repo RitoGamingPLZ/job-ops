@@ -64,11 +64,14 @@ export interface LlmRequestOptions<_T> {
 export interface LlmResult<T> {
   success: true;
   data: T;
+  /** Set when the call was traced; see `recordLlmScore`. */
+  traceId?: string;
 }
 
 export interface LlmError {
   success: false;
   error: string;
+  traceId?: string;
 }
 
 export type LlmResponse<T> = LlmResult<T> | LlmError;
