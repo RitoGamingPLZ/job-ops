@@ -278,7 +278,7 @@ export async function handleStripeWebhook(
  */
 export async function updateBillingPlan(
   plan: AccountPlan,
-  input: { creditMills: number; stripePriceId?: string },
+  input: { creditMills: number; watchSourceLimit?: number; stripePriceId?: string },
   stripe?: Stripe,
 ): Promise<void> {
   requireBilling();
@@ -324,6 +324,7 @@ export async function updateBillingPlan(
   await updateBillingPlanRow(plan, {
     priceCents: Math.round(priceUsd * 100),
     creditMills: input.creditMills,
+    watchSourceLimit: input.watchSourceLimit ?? current.watchSourceLimit,
     stripePriceId,
     previousPriceIds,
   });

@@ -151,6 +151,7 @@ export const billingPlans = sqliteTable("billing_plans", {
   plan: text("plan").primaryKey(),
   priceCents: integer("price_cents", { mode: "number" }).notNull(),
   creditMills: integer("credit_mills", { mode: "number" }).notNull(),
+  watchSourceLimit: integer("watch_source_limit", { mode: "number" }).notNull().default(5),
   stripePriceId: text("stripe_price_id"),
   previousPriceIds: text("previous_price_ids").notNull().default("[]"),
   updatedAt: text("updated_at")

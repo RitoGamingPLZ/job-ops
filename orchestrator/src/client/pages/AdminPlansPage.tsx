@@ -5,6 +5,7 @@ import {
   type BillingPlanSettings,
   FREE_CREDIT_STARTER_DIVISOR,
   FREE_USERS_PER_STARTER,
+  MAX_WATCHLIST_SOURCES,
   PLAN_LABELS,
 } from "@shared/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -21,6 +22,7 @@ const PLANS_QUERY_KEY = ["billing", "plans"] as const;
 function PlanForm({ settings }: { settings: BillingPlanSettings }) {
   const queryClient = useQueryClient();
   const [credit, setCredit] = useState(String(settings.creditMills / 1_000));
+  const [watchLimit, setWatchLimit] = useState(String(settings.watchSourceLimit));
   const [priceId, setPriceId] = useState(settings.stripePriceId ?? "");
   const name = PLAN_LABELS[settings.plan];
   const paid = settings.plan !== "free";
@@ -29,6 +31,7 @@ function PlanForm({ settings }: { settings: BillingPlanSettings }) {
     mutationFn: () =>
       api.updateBillingPlan(settings.plan, {
         creditMills: Math.round(Number(credit) * 1_000),
+        watchSourceLimit: Number(watchLimit),
         ...(paid && priceId.trim() ? { stripePriceId: priceId.trim() } : {}),
       }),
     onSuccess: (plans) => {
@@ -37,7 +40,14 @@ function PlanForm({ settings }: { settings: BillingPlanSettings }) {
     },
     onError: (error) => showErrorToast(error, "Failed to save the plan"),
   });
-  const valid = credit.trim() !== "" && Number(credit) >= 0 && Number(credit) <= 10_000;
+  const valid =
+    credit.trim() !== "" &&
+    Number(credit) >= 0 &&
+    Number(credit) <= 10_000 &&
+    watchLimit.trim() !== "" &&
+    Number.isInteger(Number(watchLimit)) &&
+    Number(watchLimit) >= 0 &&
+    Number(watchLimit) <= MAX_WATCHLIST_SOURCES;
 
   return (
     <Card>
@@ -72,6 +82,18 @@ function PlanForm({ settings }: { settings: BillingPlanSettings }) {
                 subscription pays for {FREE_USERS_PER_STARTER} free users.
               </span>
             )}
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            Watched companies
+            <Input
+              type="number"
+              min={0}
+              max={MAX_WATCHLIST_SOURCES}
+              step="1"
+              value={watchLimit}
+              onChange={(event) => setWatchLimit(event.currentTarget.value)}
+              aria-label={`${name} watched companies`}
+            />
           </label>
           {paid ? (
             <label className="flex flex-col gap-1.5 text-sm font-medium">
@@ -112,7 +134,7 @@ export const AdminPlansPage: React.FC = () => {
       <PageHeader
         icon={CreditCard}
         title="Plans"
-        subtitle="Price and monthly credit of each plan."
+        subtitle="Price, monthly credit and watchlist size of each plan."
       />
       <PageMain>
         <div className="mx-auto flex max-w-2xl flex-col gap-4">

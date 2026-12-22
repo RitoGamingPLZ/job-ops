@@ -27,7 +27,9 @@ describe("billing plans", () => {
   it("starts from the seeded rows and takes a missing price ID from the environment once", async () => {
     const { getBillingPlans } = await import("./billing-plans");
     const seeded = await getBillingPlans();
-    expect(seeded.free).toMatchObject({ priceUsd: 0, creditMills: 1_000 });
+    expect(seeded.free).toMatchObject({ priceUsd: 0, creditMills: 1_000, watchSourceLimit: 5 });
+    expect(seeded.starter.watchSourceLimit).toBe(10);
+    expect(seeded.pro.watchSourceLimit).toBe(20);
     expect(seeded.pro).toMatchObject({ priceUsd: 40, creditMills: 40_000 });
     expect(seeded.starter).toMatchObject({
       priceUsd: 15,

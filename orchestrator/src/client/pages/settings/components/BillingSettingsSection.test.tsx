@@ -31,9 +31,9 @@ const free: BillingStatusResponse = {
   subscription: null,
   usage,
   plans: [
-    { plan: "free", priceUsd: 0, creditMills: 500 },
-    { plan: "starter", priceUsd: 10, creditMills: 10_000 },
-    { plan: "pro", priceUsd: 20, creditMills: 20_000 },
+    { plan: "free", priceUsd: 0, creditMills: 500, watchSourceLimit: 5 },
+    { plan: "starter", priceUsd: 10, creditMills: 10_000, watchSourceLimit: 10 },
+    { plan: "pro", priceUsd: 20, creditMills: 20_000, watchSourceLimit: 20 },
   ],
 };
 

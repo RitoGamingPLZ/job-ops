@@ -23,7 +23,7 @@ export async function getBillingPlans(): Promise<BillingPlanSettings[]> {
 
 export async function updateBillingPlan(
   plan: AccountPlan,
-  input: { creditMills: number; stripePriceId?: string },
+  input: { creditMills: number; watchSourceLimit: number; stripePriceId?: string },
 ): Promise<BillingPlanSettings[]> {
   return fetchApi<BillingPlanSettings[]>(`/billing/plans/${plan}`, {
     method: "PUT",
