@@ -1,5 +1,6 @@
 import { flattenExperienceRoles, getItemLines, setItemLines } from "@shared/resume-links";
 import type { ResumeV5Document } from "@shared/types";
+import { relevanceScorer } from "./resume-quality";
 
 /**
  * Duties kept per role by its place in the list (most recent or most relevant first): the top
@@ -76,8 +77,6 @@ export function dutyCapForRole(index: number): number {
   return DUTIES_BY_POSITION[index] ?? MIN_ROLE_DUTIES;
 }
 
-const words = (text: string) => text.toLowerCase().match(/[a-z0-9+#]+/g) ?? [];
-
 /** Keep the `cap` lines that overlap the job description most, in their original order. */
 export function pickLines<T extends { text: string }>(
   lines: readonly T[],
@@ -87,12 +86,8 @@ export function pickLines<T extends { text: string }>(
   byRelevance = false,
 ): T[] {
   if (lines.length <= cap && !byRelevance) return [...lines];
-  const terms = new Set(words(jobDescription));
-  const scored = lines.map((line, index) => ({
-    line,
-    index,
-    score: words(line.text).filter((word) => terms.has(word)).length,
-  }));
+  const relevance = relevanceScorer(jobDescription);
+  const scored = lines.map((line, index) => ({ line, index, score: relevance(line.text) }));
   const best = [...scored].sort((a, b) => b.score - a.score || a.index - b.index).slice(0, cap);
   if (byRelevance) return best.map(({ line }) => line);
   const keep = new Set(best.map(({ index }) => index));
