@@ -228,6 +228,7 @@ describe("SettingsPage", () => {
       userEditableLlmSettings: true,
       creditMills: 500,
       grantedPlan: null,
+      plans: [],
       subscription: null,
       usage: {
         tenantId: "tenant_default",
@@ -800,6 +801,7 @@ describe("SettingsPage", () => {
       userEditableLlmSettings: false,
       creditMills: 500,
       grantedPlan: null,
+      plans: [],
       subscription: {
         status: "active",
         currentPeriodEnd: 1_800_000_000,

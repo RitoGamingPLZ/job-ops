@@ -1,14 +1,17 @@
 import { badRequest, notFound } from "@infra/errors";
 import { asyncRoute, ok } from "@infra/http";
+import { requireSystemAdminMiddleware } from "@server/api/require-admin";
 import { getJobOpsAppConfig } from "@server/config/app-mode";
 import { getCurrentAccountEntitlements } from "@server/services/account-entitlements";
 import {
   createCheckoutSession,
   createPortalSession,
   handleStripeWebhook,
+  updateBillingPlan,
 } from "@server/services/billing";
+import { getBillingPlans } from "@server/services/billing-plans";
 import { getHostedUsageSummary } from "@server/services/hosted-usage";
-import type { BillingStatusResponse } from "@shared/types";
+import { ACCOUNT_PLANS, type BillingPlanSettings, type BillingStatusResponse } from "@shared/types";
 import { Router } from "express";
 import { z } from "zod";
 
@@ -21,12 +24,54 @@ billingRouter.use((_req, _res, next) => {
 billingRouter.get(
   "/status",
   asyncRoute(async (_req, res) => {
-    const [entitlements, usage] = await Promise.all([
+    const [entitlements, usage, plans] = await Promise.all([
       getCurrentAccountEntitlements(),
       getHostedUsageSummary(),
+      getBillingPlans(),
     ]);
-    const data: BillingStatusResponse = { ...entitlements, usage };
+    const data: BillingStatusResponse = {
+      ...entitlements,
+      usage,
+      plans: ACCOUNT_PLANS.map((plan) => ({
+        plan,
+        priceUsd: plans[plan].priceUsd,
+        creditMills: plans[plan].creditMills,
+      })),
+    };
     ok(res, data);
+  }),
+);
+
+const listPlans = async (): Promise<BillingPlanSettings[]> => {
+  const plans = await getBillingPlans();
+  return ACCOUNT_PLANS.map((plan) => {
+    const { previousPriceIds: _, ...settings } = plans[plan];
+    return settings;
+  });
+};
+
+billingRouter.get(
+  "/plans",
+  requireSystemAdminMiddleware,
+  asyncRoute(async (_req, res) => {
+    ok(res, await listPlans());
+  }),
+);
+
+billingRouter.put(
+  "/plans/:plan",
+  requireSystemAdminMiddleware,
+  asyncRoute(async (req, res) => {
+    const plan = z.enum(ACCOUNT_PLANS).safeParse(req.params.plan);
+    const input = z
+      .object({
+        creditMills: z.number().int().min(0).max(10_000_000),
+        stripePriceId: z.string().trim().startsWith("price_").max(200).optional(),
+      })
+      .safeParse(req.body);
+    if (!plan.success || !input.success) throw badRequest("Invalid plan settings.");
+    await updateBillingPlan(plan.data, input.data);
+    ok(res, await listPlans());
   }),
 );
 

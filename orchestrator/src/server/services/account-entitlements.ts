@@ -1,6 +1,7 @@
 import { getJobOpsAppConfig } from "@server/config/app-mode";
 import { getAccountSubscription } from "@server/repositories/account-subscriptions";
 import { getGrantedPlan } from "@server/repositories/users";
+import { getBillingPlans, planForPrice } from "@server/services/billing-plans";
 import { getPrivateDataScope } from "@server/tenancy/private-scope";
 import {
   ACCOUNT_PLANS,
@@ -11,14 +12,6 @@ import {
 
 const PAYING_STATUSES = new Set(["active", "trialing"]);
 
-/** The plan a Stripe price buys, or null for a price this server does not sell. */
-function planForPrice(priceId: string | null | undefined): AccountPlan | null {
-  if (!priceId) return null;
-  if (priceId === process.env.STRIPE_PRO_PRICE_ID?.trim()) return "pro";
-  if (priceId === process.env.STRIPE_STARTER_PRICE_ID?.trim()) return "starter";
-  return null;
-}
-
 const higher = (a: AccountPlan, b: AccountPlan) =>
   ACCOUNT_PLANS.indexOf(a) >= ACCOUNT_PLANS.indexOf(b) ? a : b;
 
@@ -28,12 +21,13 @@ export async function getEntitlementsFor(scope: {
   userId: string;
 }): Promise<AccountEntitlements> {
   const config = getJobOpsAppConfig();
-  const [subscription, grantedPlan] = await Promise.all([
+  const [subscription, grantedPlan, plans] = await Promise.all([
     getAccountSubscription({ tenantId: scope.tenantId, userId: scope.userId }),
     getGrantedPlan(scope.userId),
+    getBillingPlans(),
   ]);
   const paid = PAYING_STATUSES.has(subscription?.stripeStatus ?? "")
-    ? planForPrice(subscription?.stripePriceId)
+    ? planForPrice(plans, subscription?.stripePriceId)
     : null;
   const plan = higher(paid ?? "free", grantedPlan ?? "free");
   const hosted = config.appMode === "hosted";
@@ -45,7 +39,7 @@ export async function getEntitlementsFor(scope: {
     grantedPlan,
     platformAiIncluded,
     userEditableLlmSettings: hosted ? !platformAiIncluded : true,
-    creditMills: PLAN_CREDIT_MILLS[plan],
+    creditMills: plans[plan].creditMills,
     subscription: subscription?.stripeStatus
       ? {
           status: subscription.stripeStatus,

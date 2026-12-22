@@ -9,6 +9,11 @@ vi.mock("@server/repositories/users", () => ({
   getUserById: vi.fn(),
 }));
 
+vi.mock("@server/repositories/billing-plans", () => ({
+  listBillingPlanRows: vi.fn(async () => []),
+  seedStripePriceId: vi.fn(),
+}));
+
 import { agentAccessAllowed, isAllowedRedirectUri } from "./agent-access";
 
 const identity = { tenantId: "t", userId: "u", username: "ada" };

@@ -34,6 +34,15 @@ export const ACTION_PRICE_MILLS: Record<HostedUsageAction, number> = {
   application: 200,
 };
 
+export interface BillingPlanSettings {
+  plan: AccountPlan;
+  /** Monthly price in US dollars, read from the Stripe price. */
+  priceUsd: number;
+  /** Monthly usage credit, in mills. */
+  creditMills: number;
+  stripePriceId: string | null;
+}
+
 export interface AccountSubscriptionSummary {
   status: string;
   currentPeriodEnd: number | null;
@@ -53,4 +62,5 @@ export interface AccountEntitlements {
 
 export interface BillingStatusResponse extends AccountEntitlements {
   usage: HostedUsageSummary;
+  plans: Array<Omit<BillingPlanSettings, "stripePriceId">>;
 }
