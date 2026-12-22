@@ -29,6 +29,7 @@ const usageLabels: Record<HostedUsageAction, string> = {
   ghostwriter: "Ghostwriter replies",
   pdf_export: "PDF exports",
   application: "Applications",
+  own_key_ai: "AI on your own key",
 };
 
 const dollars = (mills: number, digits = 2) => `$${(mills / 1_000).toFixed(digits)}`;
@@ -79,6 +80,7 @@ export function BillingSettingsSection({
                   ? `Each month includes ${dollars(status.creditMills)} of usage.`
                   : ""}
               {status?.platformAiIncluded ? " AI is included." : " Connect your own AI provider."}
+              {" Scoring, tailoring and Ghostwriter are free on your own AI key."}
               {watchLimit === undefined ? "" : ` You can watch up to ${watchLimit} companies.`}
             </p>
             {status?.subscription?.cancelAtPeriodEnd ? (
@@ -148,7 +150,9 @@ export function BillingSettingsSection({
                         <tr key={item.action} className="border-t border-border/50">
                           <td className="py-2">{usageLabels[item.action]}</td>
                           <td className="py-2 text-right text-muted-foreground">
-                            {dollars(ACTION_PRICE_MILLS[item.action], 3)}
+                            {ACTION_PRICE_MILLS[item.action]
+                              ? dollars(ACTION_PRICE_MILLS[item.action], 3)
+                              : "Free"}
                           </td>
                           <td className="py-2 text-right">{item.usedUnits + item.reservedUnits}</td>
                         </tr>

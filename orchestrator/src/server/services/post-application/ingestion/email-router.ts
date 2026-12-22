@@ -136,7 +136,7 @@ export async function classifyWithSmartRouter(args: {
   emailText: string;
   activeJobs: Array<{ id: string; company: string; title: string }>;
 }): Promise<SmartRouterResult> {
-  return withHostedUsageReservation({ action: "tailoring" }, async () => ({
+  return withHostedUsageReservation({ action: "tailoring", purpose: "default" }, async () => ({
     result: await classifyWithSmartRouterImpl(args),
     usedUnits: 1,
   }));

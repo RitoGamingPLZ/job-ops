@@ -215,40 +215,43 @@ export async function screenResume(
     LIBRARY_LIMIT,
   );
   const { sections, prompt } = indexDocument(document);
-  const raw = await withHostedUsageReservation({ action: "tailoring" }, async () => {
-    const [llm, model] = await Promise.all([
-      createConfiguredLlmService("tailoring"),
-      resolveLlmModel("tailoring"),
-    ]);
-    const result = await llm.callJson<unknown>({
-      model,
-      messages: [
-        { role: "system", content: SYSTEM_PROMPT },
-        {
-          role: "user",
-          content: JSON.stringify({
-            job: { title: job.title, employer: job.employer, jobDescription },
-            resume: {
-              headline: stripHtmlTags(document.basics.headline),
-              summary: stripHtmlTags(document.summary.content),
-              sections: prompt,
-            },
-            library: library.map(({ id, text, company, role, tags }) => ({
-              id,
-              text,
-              company,
-              role,
-              tags,
-            })),
-          }),
-        },
-      ],
-      jsonSchema: SCREENING_RESPONSE_SCHEMA,
-    });
-    const parsed = reportSchema.safeParse(result.success ? result.data : undefined);
-    if (!parsed.success) throw upstreamError("Unable to screen resume");
-    return { result: parsed.data, usedUnits: 1 };
-  });
+  const raw = await withHostedUsageReservation(
+    { action: "tailoring", purpose: "tailoring" },
+    async () => {
+      const [llm, model] = await Promise.all([
+        createConfiguredLlmService("tailoring"),
+        resolveLlmModel("tailoring"),
+      ]);
+      const result = await llm.callJson<unknown>({
+        model,
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          {
+            role: "user",
+            content: JSON.stringify({
+              job: { title: job.title, employer: job.employer, jobDescription },
+              resume: {
+                headline: stripHtmlTags(document.basics.headline),
+                summary: stripHtmlTags(document.summary.content),
+                sections: prompt,
+              },
+              library: library.map(({ id, text, company, role, tags }) => ({
+                id,
+                text,
+                company,
+                role,
+                tags,
+              })),
+            }),
+          },
+        ],
+        jsonSchema: SCREENING_RESPONSE_SCHEMA,
+      });
+      const parsed = reportSchema.safeParse(result.success ? result.data : undefined);
+      if (!parsed.success) throw upstreamError("Unable to screen resume");
+      return { result: parsed.data, usedUnits: 1 };
+    },
+  );
 
   const libraryIds = new Set(library.map((bullet) => bullet.id));
   const requirements = raw.requirements

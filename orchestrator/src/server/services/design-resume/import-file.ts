@@ -1795,7 +1795,7 @@ async function requestResumeExtraction(args: {
 
 /** Reading a file with the model is charged like other AI writing; a failed read is refunded. */
 function extractCharged(args: Parameters<typeof extractResumeFromProvider>[0]): Promise<string> {
-  return withHostedUsageReservation({ action: "tailoring" }, async () => ({
+  return withHostedUsageReservation({ action: "tailoring", purpose: "default" }, async () => ({
     result: await extractResumeFromProvider(args),
   }));
 }

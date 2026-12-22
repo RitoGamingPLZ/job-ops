@@ -78,6 +78,31 @@ describe("hosted usage service", () => {
     process.env.JOBOPS_HOSTED_QUOTAS_ENABLED = "true";
   }
 
+  it("does not charge AI that runs on the account's own key, up to a monthly number", async () => {
+    enableHostedQuotas();
+    await createUser("own-key");
+    const service = await import("./hosted-usage");
+    const settings = await import("@server/repositories/settings");
+
+    await withUser("own-key", async () => {
+      const tailoring = { action: "tailoring", purpose: "tailoring" } as const;
+      const charged = await service.reserveHostedUsage(tailoring);
+      expect(charged.reservation?.action).toBe("tailoring");
+
+      await settings.setSetting("llmApiKey", "my-own-key");
+      // All of the $1 free credit is spent on searches, which a key does not cover.
+      await service.consumeHostedUsage({ action: "job_search", units: 97 });
+      const free = await service.reserveHostedUsage(tailoring);
+      expect(free.reservation?.action).toBe("own_key_ai");
+      expect((await service.getHostedUsageSummary()).spentMills).toBe(995);
+      await expect(service.reserveHostedUsage({ action: "job_search" })).rejects.toThrow();
+
+      await expect(service.reserveHostedUsage({ ...tailoring, units: 5_000 })).rejects.toThrow(
+        "your own key are used up",
+      );
+    });
+  });
+
   it("returns no-op allowance and writes no rows outside hosted quota mode", async () => {
     process.env.JOBOPS_HOSTED_QUOTAS_ENABLED = "true";
     delete process.env.JOBOPS_BILLING_ENABLED;
@@ -377,7 +402,11 @@ describe("hosted usage service", () => {
 
       const summary = await service.getHostedUsageSummary();
       expect(summary).toMatchObject({ creditMills: 1_000, spentMills: 1_000 });
-      expect(summary.actions.every((action) => action.availableUnits === 0)).toBe(true);
+      expect(
+        summary.actions
+          .filter((action) => action.action !== "own_key_ai")
+          .every((action) => action.availableUnits === 0),
+      ).toBe(true);
     });
   });
 

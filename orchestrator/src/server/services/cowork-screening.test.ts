@@ -233,7 +233,10 @@ describe("screenResume", () => {
     expect(callJson).not.toHaveBeenCalled();
     answer([]);
     await screenResume(job, doc());
-    expect(reserve).toHaveBeenLastCalledWith({ action: "tailoring" }, expect.any(Function));
+    expect(reserve).toHaveBeenLastCalledWith(
+      { action: "tailoring", purpose: "tailoring" },
+      expect.any(Function),
+    );
   });
 
   it("raises an upstream error when the LLM fails", async () => {
