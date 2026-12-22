@@ -61,6 +61,18 @@ const DEFAULT_CONFIG: PipelineConfig = {
   outputDir: join(getDataDir(), "pdfs"),
 };
 
+/**
+ * The run settings, with defaults for anything not given. A setting passed as `undefined` counts as
+ * not given: callers forward optional request fields as they are, and an agent's search names no
+ * job boards, which would otherwise erase the default boards and fail the run.
+ */
+export function withPipelineDefaults(config: Partial<PipelineConfig>): PipelineConfig {
+  const given = Object.fromEntries(
+    Object.entries(config).filter(([, value]) => value !== undefined),
+  ) as Partial<PipelineConfig>;
+  return { ...DEFAULT_CONFIG, ...given };
+}
+
 type TenantPipelineState = {
   isRunning: boolean;
   runSlot: RunSlot | null;
@@ -351,7 +363,7 @@ export async function runPipeline(
   // to give the slot back here, or every such failure would shrink the server's capacity.
   const startRun = async () => {
     const locationIntent = await resolveLocationIntent(config);
-    const mergedConfig = { ...DEFAULT_CONFIG, ...config, locationIntent };
+    const mergedConfig = { ...withPipelineDefaults(config), locationIntent };
     const configSnapshot = {
       topN: mergedConfig.topN,
       minSuitabilityScore: mergedConfig.minSuitabilityScore,
