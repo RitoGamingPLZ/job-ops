@@ -13,6 +13,9 @@ import { manifest as hiringcafeManifest } from "../../../extractors/hiringcafe/m
 import { manifest as jobindexManifest } from "../../../extractors/jobindex/src/manifest";
 import { manifest as jobspyManifest } from "../../../extractors/jobspy/manifest";
 import { createApp } from "./app";
+import { logger } from "./infra/logger";
+import { sanitizeUnknown } from "./infra/sanitize";
+import { restoreQueuedPipelineRuns } from "./services/pipeline-scheduler/index";
 import { createDurableObjectDrizzleDb, type DurableObjectStorageLike, setDb } from "./db/index";
 import { type ApplyRunner, setRemoteApplyRunner } from "./apply/runner";
 import { type InternalDispatcher, setInternalDispatcher } from "./mcp/dispatch";
@@ -138,6 +141,13 @@ export function createDurableObjectExpressServer(
 
   setStaticExtractorManifests(STATIC_EXTRACTOR_MANIFESTS);
   void initializeExtractorRegistry();
+
+  // Once per Durable Object start, so a deploy or restart does not drop waiting searches.
+  setTimeout(() => {
+    void restoreQueuedPipelineRuns().catch((error) =>
+      logger.warn("Failed to restore queued searches", { error: sanitizeUnknown(error) }),
+    );
+  }, 0);
 
   if (activeServer) {
     return activeServer;

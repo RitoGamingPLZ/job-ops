@@ -19,6 +19,7 @@ import { initializeDemoModeServices } from "./services/demo-mode";
 import { applyStoredEnvOverrides } from "./services/envSettings";
 import { initializeHistoricalServerEventReplaySafely } from "./services/historical-product-analytics";
 import {
+  restoreQueuedPipelineRuns,
   startIncompleteSearchRecovery,
   startPipelineScheduler,
 } from "./services/pipeline-scheduler";
@@ -104,6 +105,7 @@ async function startServer() {
   `);
 
     try {
+      await restoreQueuedPipelineRuns();
       await startPipelineScheduler();
       startIncompleteSearchRecovery();
     } catch (error) {

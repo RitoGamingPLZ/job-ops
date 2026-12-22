@@ -12,6 +12,8 @@ export interface RemoteContainerExtractorRequest {
   sourceLocationPlan?: SourceLocationPlan;
   runtime?: "container";
   requestId?: string;
+  /** Checked before a queued scrape is sent; never forwarded to the container. */
+  shouldCancel?: () => boolean;
 }
 
 // Runtime capability only: never retain tenant-specific payloads or credentials here.

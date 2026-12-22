@@ -44,6 +44,7 @@ import {
   createPipelineRunResultSummary,
   updatePipelineRunResultSummary,
 } from "./run-details";
+import { getRunningSlotCount, type RunSlot, requestRunSlot } from "./run-queue";
 import {
   discoverJobsStep,
   importJobsStep,
@@ -62,6 +63,7 @@ const DEFAULT_CONFIG: PipelineConfig = {
 
 type TenantPipelineState = {
   isRunning: boolean;
+  runSlot: RunSlot | null;
   activePipelineRunId: string | null;
   cancelRequestedAt: string | null;
   activeChallengeState: ChallengeState | null;
@@ -91,6 +93,7 @@ function getPipelineState(scopeKey = getPipelineScopeKey()): TenantPipelineState
   if (!state) {
     state = {
       isRunning: false,
+      runSlot: null,
       activePipelineRunId: null,
       cancelRequestedAt: null,
       activeChallengeState: null,
@@ -272,7 +275,12 @@ function mergeRetriedJobs(
  */
 export async function runPipeline(
   config: Partial<PipelineConfig> = {},
-  options?: { hostedUsageReservationId?: string | null },
+  options?: {
+    hostedUsageReservationId?: string | null;
+    /** Called when the run has to wait for a slot, and again once it stops waiting. */
+    onQueued?: () => Promise<void>;
+    onDequeued?: () => Promise<void>;
+  },
 ): Promise<{
   success: boolean;
   jobsDiscovered: number;
@@ -302,7 +310,46 @@ export async function runPipeline(
   tenantState.attemptedChallengeSearchStates.clear();
   tenantState.skippedChallengeSearchStates.clear();
   resetProgress();
-  const prepareRun = async () => {
+
+  // Taken before the first await, so the running count is never behind a burst of requests.
+  const runSlot = requestRunSlot();
+  tenantState.runSlot = runSlot;
+  if (!runSlot.immediate) {
+    progressHelpers.queued();
+    logger.info("Pipeline run queued");
+    // Bookkeeping for restarts must never strand the run or its slot.
+    const bookkeeping = (step: (() => Promise<void>) | undefined) =>
+      step?.().catch((error) =>
+        logger.warn("Failed to record queued pipeline run", { error: sanitizeUnknown(error) }),
+      );
+    await bookkeeping(options?.onQueued);
+    const granted = await runSlot.granted;
+    await bookkeeping(options?.onDequeued);
+    if (!granted) {
+      tenantState.isRunning = false;
+      tenantState.runSlot = null;
+      tenantState.activePipelineRunId = null;
+      tenantState.cancelRequestedAt = null;
+      progressHelpers.cancelled("Cancelled by user request");
+      if (options?.hostedUsageReservationId) {
+        await settleHostedUsageReservation({
+          reservationId: options.hostedUsageReservationId,
+          usedUnits: 0,
+        });
+      }
+      return {
+        success: false,
+        jobsDiscovered: 0,
+        jobsProcessed: 0,
+        error: "Cancelled by user request",
+      };
+    }
+    resetProgress();
+  }
+
+  // The cleanup at the end of the run only covers a run that started; a failure before that has
+  // to give the slot back here, or every such failure would shrink the server's capacity.
+  const startRun = async () => {
     const locationIntent = await resolveLocationIntent(config);
     const mergedConfig = { ...DEFAULT_CONFIG, ...config, locationIntent };
     const configSnapshot = {
@@ -325,11 +372,13 @@ export async function runPipeline(
     });
     return { locationIntent, mergedConfig, savedDetails, pipelineRun };
   };
-  // Until the run exists its own cleanup cannot run, so a failure here must free the workspace.
-  const { locationIntent, mergedConfig, savedDetails, pipelineRun } = await prepareRun().catch(
-    async (error: unknown) => {
+  const { locationIntent, mergedConfig, savedDetails, pipelineRun } = await startRun().catch(
+    async (error) => {
+      runSlot.release();
+      tenantState.runSlot = null;
       tenantState.isRunning = false;
       tenantState.activePipelineRunId = null;
+      progressHelpers.failed("The search could not be started");
       if (options?.hostedUsageReservationId) {
         await settleHostedUsageReservation({
           reservationId: options.hostedUsageReservationId,
@@ -670,6 +719,8 @@ export async function runPipeline(
         error: message,
       };
     } finally {
+      tenantState.runSlot?.release();
+      tenantState.runSlot = null;
       tenantState.isRunning = false;
       tenantState.activePipelineRunId = null;
       tenantState.cancelRequestedAt = null;
@@ -972,13 +1023,9 @@ export async function processJob(
 /**
  * Check if pipeline is currently running.
  */
-/** Searches currently running across every workspace (the scraper pool is shared). */
+/** Searches currently running across every workspace; queued ones are not counted. */
 export function getActivePipelineCount(): number {
-  let active = 0;
-  for (const state of pipelineStateByTenant.values()) {
-    if (state.isRunning) active += 1;
-  }
-  return active;
+  return getRunningSlotCount();
 }
 
 export function getPipelineStatus(): { isRunning: boolean } {
@@ -1009,6 +1056,9 @@ export function requestPipelineCancel(): {
   }
 
   state.cancelRequestedAt = new Date().toISOString();
+  // A run still waiting for a slot leaves the queue now; a running one keeps its slot until it
+  // unwinds, so releasing is left to it.
+  state.runSlot?.cancelWait();
 
   // Unblock any pause so cancellation can proceed. Without this the pipeline
   // would stay stuck in memory until the pause resolves or the server restarts.

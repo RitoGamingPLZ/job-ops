@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, unlink } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRawLocationEvidence } from "@shared/location-domain.js";
@@ -211,7 +212,9 @@ export function deriveIsRemoteFlag(
 }
 
 export async function runJobSpy(options: RunJobSpyOptions = {}): Promise<JobSpyResult> {
-  await mkdir(OUTPUT_DIR, { recursive: true });
+  // One directory per call: concurrent searches share this process and often the same term and
+  // location, so shared file names would let one search read or delete another's results.
+  const outputDir = join(OUTPUT_DIR, randomUUID());
 
   const sites = (options.sites ?? ["indeed", "linkedin"])
     .filter((site) => site === "indeed" || site === "linkedin")
@@ -225,6 +228,7 @@ export async function runJobSpy(options: RunJobSpyOptions = {}): Promise<JobSpyR
   }
 
   try {
+    await mkdir(outputDir, { recursive: true });
     const jobs: CreateJobInput[] = [];
     const sourceErrors: string[] = [];
     const seenJobUrls = new Set<string>();
@@ -236,8 +240,8 @@ export async function runJobSpy(options: RunJobSpyOptions = {}): Promise<JobSpyR
         runIndex += 1;
         const locationToken = location ?? countryIndeed ?? "anywhere";
         const suffix = `${runIndex}_${slugForFilename(searchTerm)}_${slugForFilename(locationToken)}`;
-        const outputCsv = join(OUTPUT_DIR, `jobspy_jobs_${suffix}.csv`);
-        const outputJson = join(OUTPUT_DIR, `jobspy_jobs_${suffix}.json`);
+        const outputCsv = join(outputDir, `jobspy_jobs_${suffix}.csv`);
+        const outputJson = join(outputDir, `jobspy_jobs_${suffix}.json`);
         const siteLocations = resolveJobSpySiteLocations({
           location,
           countryIndeed,
@@ -330,13 +334,6 @@ export async function runJobSpy(options: RunJobSpyOptions = {}): Promise<JobSpyR
           seenJobUrls.add(job.jobUrl);
           jobs.push(job);
         }
-
-        try {
-          await unlink(outputJson);
-          await unlink(outputCsv);
-        } catch {
-          // ignore cleanup errors
-        }
       }
     }
 
@@ -344,6 +341,8 @@ export async function runJobSpy(options: RunJobSpyOptions = {}): Promise<JobSpyR
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
     return { success: false, jobs: [], error: message };
+  } finally {
+    await rm(outputDir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 

@@ -152,7 +152,11 @@ export const PipelineProgress: React.FC<PipelineProgressProps> = ({ isRunning })
     ? Math.max(0, Math.floor((now - startedAt) / 1000))
     : 0;
 
-  if (progress.step === "scoring" || progress.step === "configuration_required") {
+  if (
+    progress.step === "queued" ||
+    progress.step === "scoring" ||
+    progress.step === "configuration_required"
+  ) {
     return (
       <PipelineProgressCard
         progress={progress}

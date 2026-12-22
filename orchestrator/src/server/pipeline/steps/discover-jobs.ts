@@ -15,8 +15,11 @@ import {
 } from "@server/services/hiring-cafe-browser";
 import { withHostedUsageReservation } from "@server/services/hosted-usage";
 import {
+  buildSharedTermCacheKey,
   buildSourceRunCacheKey,
   buildTermCacheKey,
+  coalesceScrape,
+  isShareableExtractor,
   extractRequestedLimits,
   isScrapeCacheEnabled,
   readScrapeCache,
@@ -54,6 +57,9 @@ import {
 
 const DISCOVERY_CONCURRENCY = 3;
 const DISCOVERY_SOURCE_TIMEOUT_MS = 10 * 60 * 1000;
+// A container source may spend most of its time waiting for a free scraper while other searches
+// run; each scrape has its own 10-minute limit once sent, so this is only a backstop.
+const QUEUED_SOURCE_TIMEOUT_MS = 45 * 60 * 1000;
 
 type DiscoveryTaskResult = {
   discoveredJobs: CreateJobInput[];
@@ -69,13 +75,17 @@ type DiscoverySourceTask = {
   run: () => Promise<DiscoveryTaskResult>;
 };
 
-async function withDiscoverySourceTimeout<T>(run: Promise<T>, onTimeout: () => void): Promise<T> {
+async function withDiscoverySourceTimeout<T>(
+  run: Promise<T>,
+  timeoutMs: number,
+  onTimeout: () => void,
+): Promise<T> {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const timeoutPromise = new Promise<never>((_, reject) => {
     timeout = setTimeout(() => {
       onTimeout();
-      reject(new Error("timed out after 10 minutes"));
-    }, DISCOVERY_SOURCE_TIMEOUT_MS);
+      reject(new Error(`timed out after ${timeoutMs / 60_000} minutes`));
+    }, timeoutMs);
   });
 
   try {
@@ -378,6 +388,7 @@ export async function discoverJobsStep(args: {
             sourceLocationPlan,
             runtime: "container",
             requestId: getRequestId(),
+            shouldCancel,
           });
         };
         // `termProgress` places a single-term call inside the whole run's term counters.
@@ -468,17 +479,24 @@ export async function discoverJobsStep(args: {
           });
           const entries = await Promise.all(
             uniqueTerms.map(async (term) => {
-              const key = buildTermCacheKey({
+              const keyInput = {
                 manifestId: manifest.id,
                 sources: grouped.sources,
                 term,
                 locationIntent,
                 settings: safeSettings,
-              });
+              };
+              const key = buildTermCacheKey(keyInput);
+              const sharedKey = isShareableExtractor(manifest.id)
+                ? buildSharedTermCacheKey(keyInput)
+                : null;
+              const read = (cacheKey: string) =>
+                readScrapeCache(cacheKey, { limits: requestedLimits });
               return {
                 term,
                 key,
-                cached: await readScrapeCache(key, { limits: requestedLimits }),
+                sharedKey,
+                cached: (await read(key)) ?? (sharedKey ? await read(sharedKey) : null),
               };
             }),
           );
@@ -512,10 +530,14 @@ export async function discoverJobsStep(args: {
           const errors: string[] = [];
           for (const [index, entry] of missing.entries()) {
             if (shouldCancel()) break;
-            const termResult = await runExtractor([entry.term], {
-              done: cachedTermCount + index,
-              total: entries.length,
-            });
+            const scrapeTerm = () =>
+              runExtractor([entry.term], {
+                done: cachedTermCount + index,
+                total: entries.length,
+              });
+            const termResult = entry.sharedKey
+              ? await coalesceScrape(entry.sharedKey, scrapeTerm)
+              : await scrapeTerm();
             if (!termResult.success) {
               // Terms finished earlier are already cached and stay in this run; only a run with
               // nothing to show is reported as a failed source.
@@ -539,14 +561,17 @@ export async function discoverJobsStep(args: {
             }
             // Same rule as a whole run: only clean, complete, non-empty results are reusable.
             if (termErrors.length === 0 && !shouldCancel()) {
-              await writeScrapeCache({
-                scrapeKey: entry.key,
-                source: manifest.id,
-                runtime: manifest.runtime,
-                jobs: termResult.jobs,
-                sourceErrors: [],
-                limits: requestedLimits,
-              });
+              for (const scrapeKey of [entry.key, entry.sharedKey]) {
+                if (!scrapeKey) continue;
+                await writeScrapeCache({
+                  scrapeKey,
+                  source: manifest.id,
+                  runtime: manifest.runtime,
+                  jobs: termResult.jobs,
+                  sourceErrors: [],
+                  limits: requestedLimits,
+                });
+              }
             }
           }
           return { success: true, jobs: [...jobsByUrl.values()], sourceErrors: errors };
@@ -555,9 +580,14 @@ export async function discoverJobsStep(args: {
         const run = perTermCache ? runPerTerm() : runExtractor(searchTerms);
         let result: Awaited<typeof run>;
         try {
-          result = await withDiscoverySourceTimeout(run, () => {
-            timedOut = true;
-          });
+          const queued = manifest.runtime === "container" && remoteRunner;
+          result = await withDiscoverySourceTimeout(
+            run,
+            queued ? QUEUED_SOURCE_TIMEOUT_MS : DISCOVERY_SOURCE_TIMEOUT_MS,
+            () => {
+              timedOut = true;
+            },
+          );
         } catch (error) {
           if (browserScopeKey) await closeHiringCafeBrowser(browserScopeKey);
           throw error;

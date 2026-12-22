@@ -27,6 +27,7 @@ export interface PipelineProgressCardProps {
 
 const stepTitles: Record<PipelineProgressState["step"], string> = {
   idle: "Preparing search",
+  queued: "Search queued",
   crawling: "Searching jobs",
   challenge_required: "Browser check needed",
   importing: "Importing jobs",
@@ -40,6 +41,7 @@ const stepTitles: Record<PipelineProgressState["step"], string> = {
 
 const stepLabels: Record<PipelineProgressState["step"], string> = {
   idle: "Connecting",
+  queued: "Queued",
   crawling: "Searching",
   challenge_required: "Check needed",
   importing: "Importing",
@@ -176,7 +178,7 @@ export const PipelineProgressCard = ({
   const isScoring = progress.step === "scoring" || progress.step === "configuration_required";
   const stageCopy = liveStageCopy(progress);
   const stageText = stageCopy ? `${stageCopy.before} ${stageCopy.title} ${stageCopy.after}` : null;
-  const showMetrics = progress.step !== "idle";
+  const showMetrics = progress.step !== "idle" && progress.step !== "queued";
   const badgeVariant =
     progress.step === "failed"
       ? "destructive"
