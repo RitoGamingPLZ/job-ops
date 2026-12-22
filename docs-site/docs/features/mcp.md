@@ -68,6 +68,9 @@ With billing on, every account has a monthly usage credit and each use takes a p
 
 An application is one charge for up to 6 fills of its form as you answer its questions, and is not charged when no browser was available. Paid plans include the server's AI model. System admins are never limited. Sign-up in hosted mode is limited to 3 new accounts per IP address a day. Agent requests are not limited by address, because everyone on one AI platform shares its addresses.
 
+An administrator changes a plan's monthly credit and Stripe price on the **Plans** page, without a
+deploy. The price shown is read from Stripe, and current subscribers keep the price they signed up at.
+
 ### Turning billing on
 
 | Variable                                         | Effect                                                                             |
@@ -75,7 +78,7 @@ An application is one charge for up to 6 fills of its form as you answer its que
 | `JOBOPS_BILLING_ENABLED=true`                    | Plans, credit and Stripe on a local (invitation) server. Always on in hosted mode. |
 | `JOBOPS_HOSTED_QUOTAS_ENABLED=true`              | Hosted mode only: enforce the credit.                                              |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`     | Stripe. Point the webhook at `/api/billing/webhook`.                               |
-| `STRIPE_STARTER_PRICE_ID`, `STRIPE_PRO_PRICE_ID` | Monthly Stripe Prices of $10 and $20.                                              |
+| `STRIPE_STARTER_PRICE_ID`, `STRIPE_PRO_PRICE_ID` | Monthly Stripe Prices of $10 and $20. Only fill prices the app does not have yet.  |
 | `JOBOPS_AGENT_ACCESS=paid`                       | Only paid or granted plans can use agent tools.                                    |
 | `JOBOPS_PUBLIC_BASE_URL`                         | The address used in sign-in links and checkout returns.                            |
 

@@ -1,4 +1,6 @@
 import { badRequest, conflict, notFound, serviceUnavailable } from "@infra/errors";
+import { updateBillingPlanRow } from "@server/repositories/billing-plans";
+import { getBillingPlans, planForPrice } from "@server/services/billing-plans";
 import { getJobOpsAppConfig } from "@server/config/app-mode";
 import {
   type AccountBillingScope,
@@ -9,7 +11,7 @@ import {
 } from "@server/repositories/account-subscriptions";
 import * as usersRepo from "@server/repositories/users";
 import { getPrivateDataScope } from "@server/tenancy/private-scope";
-import type { PaidPlan } from "@shared/types";
+import type { AccountPlan, PaidPlan } from "@shared/types";
 import Stripe from "stripe";
 
 const TENANT_METADATA_KEY = "jobops_tenant_id";
@@ -86,12 +88,10 @@ function subscriptionPeriodEnd(subscription: Stripe.Subscription): number | null
   return ends.length > 0 ? Math.max(...ends) : null;
 }
 
-function subscriptionPriceId(subscription: Stripe.Subscription): string | null {
-  const sold = [process.env.STRIPE_PRO_PRICE_ID, process.env.STRIPE_STARTER_PRICE_ID].map((price) =>
-    price?.trim(),
-  );
+async function subscriptionPriceId(subscription: Stripe.Subscription): Promise<string | null> {
+  const plans = await getBillingPlans();
   return (
-    subscription.items.data.find((item) => sold.includes(item.price.id))?.price.id ??
+    subscription.items.data.find((item) => planForPrice(plans, item.price.id))?.price.id ??
     subscription.items.data[0]?.price.id ??
     null
   );
@@ -136,7 +136,7 @@ async function persistSubscription(subscription: Stripe.Subscription) {
     stripeCustomerId: customerId,
     stripeSubscriptionId: subscription.id,
     stripeSubscriptionCreatedAt: subscription.created,
-    stripePriceId: subscriptionPriceId(subscription),
+    stripePriceId: await subscriptionPriceId(subscription),
     stripeStatus: subscription.status,
     currentPeriodEnd: subscriptionPeriodEnd(subscription),
     cancelAtPeriodEnd: subscription.cancel_at_period_end,
@@ -187,6 +187,8 @@ export async function createCheckoutSession(
     ).id;
   if (!existing) await saveStripeCustomer(scope, customerId);
 
+  const price = (await getBillingPlans())[plan].stripePriceId;
+  if (!price) throw serviceUnavailable("This plan has no Stripe price configured.");
   const baseUrl = getPublicBaseUrl();
   const session = await client.checkout.sessions.create({
     mode: "subscription",
@@ -194,7 +196,7 @@ export async function createCheckoutSession(
     client_reference_id: scope.userId,
     line_items: [
       {
-        price: requireEnv(plan === "pro" ? "STRIPE_PRO_PRICE_ID" : "STRIPE_STARTER_PRICE_ID"),
+        price,
         quantity: 1,
       },
     ],
@@ -262,4 +264,52 @@ export async function handleStripeWebhook(
   if (event.type === "customer.subscription.deleted") {
     await persistSubscription(event.data.object);
   }
+}
+
+/**
+ * Change what a plan costs or includes. The price shown to people is read from Stripe, so it
+ * cannot differ from what is charged. Subscribers on an earlier price keep their plan.
+ */
+export async function updateBillingPlan(
+  plan: AccountPlan,
+  input: { creditMills: number; stripePriceId?: string },
+  stripe?: Stripe,
+): Promise<void> {
+  requireBilling();
+  const plans = await getBillingPlans();
+  const current = plans[plan];
+  let { priceUsd, stripePriceId, previousPriceIds } = current;
+
+  if (input.stripePriceId && input.stripePriceId !== stripePriceId) {
+    if (plan === "free") throw badRequest("The free plan has no Stripe price.");
+    const owner = planForPrice(plans, input.stripePriceId);
+    if (owner && owner !== plan) throw conflict("Another plan already uses this price.");
+    let price: Stripe.Price;
+    try {
+      price = await (stripe ?? getStripe()).prices.retrieve(input.stripePriceId);
+    } catch {
+      throw badRequest("Stripe has no price with this ID for the configured key.");
+    }
+    if (
+      !price.active ||
+      price.currency !== "usd" ||
+      price.recurring?.interval !== "month" ||
+      price.recurring.interval_count !== 1 ||
+      !price.unit_amount
+    ) {
+      throw badRequest("The price must be an active monthly price in US dollars.");
+    }
+    previousPriceIds = [...previousPriceIds, ...(stripePriceId ? [stripePriceId] : [])].filter(
+      (id) => id !== input.stripePriceId,
+    );
+    stripePriceId = input.stripePriceId;
+    priceUsd = price.unit_amount / 100;
+  }
+
+  await updateBillingPlanRow(plan, {
+    priceCents: Math.round(priceUsd * 100),
+    creditMills: input.creditMills,
+    stripePriceId,
+    previousPriceIds,
+  });
 }

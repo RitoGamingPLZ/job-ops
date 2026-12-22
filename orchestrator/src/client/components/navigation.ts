@@ -1,5 +1,6 @@
 import type { UserPermissionKey, UserPermissions } from "@shared/types";
 import {
+  CreditCard,
   CalendarClock,
   Columns3,
   Eye,
@@ -156,8 +157,15 @@ export const isNavActive = (pathname: string, to: string, activePaths?: string[]
 export const ADMIN_NAV_LINKS: NavLink[] = [
   { to: "/users", label: "Users", icon: Users },
   { to: "/invitations", label: "Invitations", icon: MailPlus },
+  { to: "/plans", label: "Plans", icon: CreditCard },
   { to: "/settings", label: "Settings", icon: Settings },
 ];
 
 /** Paths a system admin may open; every other app route redirects to the Users page. */
-export const ADMIN_ALLOWED_PATHS = ["/users", "/invitations", "/settings", "/oauth/gmail/callback"];
+export const ADMIN_ALLOWED_PATHS = [
+  "/users",
+  "/invitations",
+  "/plans",
+  "/settings",
+  "/oauth/gmail/callback",
+];

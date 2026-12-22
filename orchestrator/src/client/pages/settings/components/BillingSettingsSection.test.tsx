@@ -30,6 +30,11 @@ const free: BillingStatusResponse = {
   creditMills: 500,
   subscription: null,
   usage,
+  plans: [
+    { plan: "free", priceUsd: 0, creditMills: 500 },
+    { plan: "starter", priceUsd: 10, creditMills: 10_000 },
+    { plan: "pro", priceUsd: 20, creditMills: 20_000 },
+  ],
 };
 
 function view(status: BillingStatusResponse) {
