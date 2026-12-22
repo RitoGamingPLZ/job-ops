@@ -74,7 +74,7 @@ export const MCP_TOOLS: McpTool[] = [
   // ---- Account and subscription ----
   call(
     "get_account",
-    "The plan, subscription, and this month's usage credit and spending (in mills, thousandths of a dollar).",
+    "The plan, subscription, and this month's usage credit and spending (in mills, thousandths of a dollar). All uses share that one credit: each action's limit is what is left or what the whole credit would buy if spent on it alone, not a separate allowance, so report the credit and spending.",
     "GET /api/billing/status",
     object({}),
   ),
