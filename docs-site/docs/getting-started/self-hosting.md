@@ -151,7 +151,8 @@ Your server's environment (`LLM_API_KEY`, `MODEL`, `LLM_BASE_URL`, Adzuna, Gmail
 
 Open **Users** in the sidebar as a system admin.
 
-- **Invitations**: Enter a label (who it is for), pick an expiry (1 to 30 days) and the access they start with, then **Create invitation**. JobOps shows a one-time link such as `https://your-host/invite/<token>`; copy it and send it yourself (JobOps sends no email). The invitee picks their own username and password and gets a private workspace. A link works once, can be revoked while it is pending, and only its hash is stored. There is no open signup in local mode.
+- **Invitations**: Enter a label (who it is for), pick an expiry (1 to 30 days) and the access they start with, then **Create invitation**. JobOps shows a one-time link such as `https://your-host/invite/<token>`; copy it and send it yourself (JobOps sends no email). The invitee picks their own username and password and gets a private workspace. A link works once, can be revoked while it is pending, and only its hash is stored.
+- **Open sign-up**: Off by default. Set `JOBOPS_OPEN_SIGNUPS_ENABLED=true` to add a **Create account** tab to `/sign-in`, so anyone can make an account without an invitation. Each person gets a private workspace on the free plan, and one IP address (or IPv6 /64) can make 3 accounts in 30 days. Set `JOBOPS_BILLING_ENABLED=true` as well: new accounts then use the server's AI model within the free monthly credit. Without billing nothing limits their use, so they must add their own AI key. JobOps stores no email address, so a forgotten password has to be reset by an admin.
 - **Per-user access**: Each non-admin user has switches organized under **Pages & features** and **AI & server access** that you can change at any time:
 
   | Switch                     | Default | What it controls                                                                |

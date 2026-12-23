@@ -1,6 +1,6 @@
 import { getDefaultPromptTemplate } from "@shared/prompt-template-definitions.js";
 import { createAppSettings } from "@shared/testing/factories.js";
-import { DEFAULT_USER_PERMISSIONS } from "@shared/types.js";
+import { type BillingStatusResponse, DEFAULT_USER_PERMISSIONS } from "@shared/types.js";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
@@ -121,7 +121,7 @@ const baseSettings = createAppSettings({
 const localAppStatus = {
   appMode: "local" as const,
   capabilities: {
-    hostedSignups: false,
+    signups: false,
     platformLlm: false,
     quotas: false,
     userEditableLlmSettings: true,
@@ -133,7 +133,7 @@ const localAppStatus = {
 const hostedPlatformLlmStatus = {
   appMode: "hosted" as const,
   capabilities: {
-    hostedSignups: true,
+    signups: true,
     platformLlm: true,
     quotas: true,
     userEditableLlmSettings: false,
@@ -782,6 +782,43 @@ describe("SettingsPage", () => {
         }),
       );
     }));
+
+  it("opens billing after checkout and refreshes until the plan is active", async () => {
+    vi.mocked(api.getSettings).mockResolvedValue(baseSettings);
+    vi.mocked(api.getAppStatus).mockResolvedValue(hostedPlatformLlmStatus);
+    const waiting: BillingStatusResponse = {
+      plan: "free",
+      platformAiIncluded: true,
+      userEditableLlmSettings: false,
+      creditMills: 1_000,
+      grantedPlan: null,
+      plans: [],
+      subscription: null,
+      usage: {
+        tenantId: "tenant_default",
+        userId: "user-1",
+        period: "2026-12",
+        quotasEnabled: true,
+        creditMills: 1_000,
+        spentMills: 0,
+        actions: [],
+      },
+    };
+    vi.mocked(api.getBillingStatus)
+      .mockResolvedValueOnce(waiting)
+      .mockResolvedValue({
+        ...waiting,
+        plan: "starter",
+        subscription: { status: "active", currentPeriodEnd: null, cancelAtPeriodEnd: false },
+      });
+
+    renderPage(["/settings?billing=success"]);
+
+    expect(await screen.findByText(/Waiting for Stripe/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Your Starter plan is active/, {}, { timeout: 4_000 }),
+    ).toBeInTheDocument();
+  });
 
   it("does not mark model settings dirty on initial load when provider comes from effective settings", async () => {
     vi.mocked(api.getSettings).mockResolvedValue(baseSettings);

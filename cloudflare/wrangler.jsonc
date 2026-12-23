@@ -100,6 +100,8 @@
     "WRITE_FREEZE": "0",
     "SCRAPER_POOL_SIZE": "2",
     "APPLY_POOL_SIZE": "2",
+    // Anyone can create a free account, at most 3 per address in 30 days.
+    "JOBOPS_OPEN_SIGNUPS_ENABLED": "true",
     "JOBOPS_DISABLE_ANALYTICS": "1",
     // Searches running at once; more wait in a queue. Bounded by the AppStore object's 128 MB,
     // which holds every running search's discovered jobs.

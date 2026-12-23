@@ -218,7 +218,7 @@ describe("OnboardingPage", () => {
     vi.mocked(api.getAppStatus).mockResolvedValue({
       appMode: "local",
       capabilities: {
-        hostedSignups: false,
+        signups: false,
         platformLlm: false,
         quotas: false,
         userEditableLlmSettings: true,

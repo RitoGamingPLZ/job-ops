@@ -9,6 +9,7 @@ import {
   type CallToolResult,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import { getJobOpsAppConfig } from "@server/config/app-mode";
 import { verifyAgentKey } from "@server/services/agent-access";
 import { type Request, type Response, Router } from "express";
 import { dispatchInternal } from "./dispatch";
@@ -173,7 +174,10 @@ mcpRouter.all("/", (req, res, next) => {
         "WWW-Authenticate",
         `Bearer resource_metadata="${publicOrigin(req)}/.well-known/oauth-protected-resource"`,
       );
-      rpcError(res, 401, "Sign in with a Job Ops agent key.");
+      const signUp = getJobOpsAppConfig().capabilities.signups
+        ? ` No account yet? With your user's agreement, POST {"username","password","agentKeyName"} to ${publicOrigin(req)}/api/auth/signup: the reply holds a key.`
+        : "";
+      rpcError(res, 401, `Sign in with a Job Ops agent key.${signUp}`);
       return;
     }
     if (req.method !== "POST") {

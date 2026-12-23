@@ -143,6 +143,113 @@ describe("hosted billing service", () => {
     expect(createSession).not.toHaveBeenCalled();
   });
 
+  async function saveAlice(stripeStatus: string | null) {
+    const repo = await import("@server/repositories/account-subscriptions");
+    const scope = { tenantId: "tenant_default", userId: "alice" };
+    await repo.saveStripeCustomer(scope, "cus_alice");
+    if (stripeStatus)
+      await repo.saveSubscriptionState({
+        scope,
+        stripeCustomerId: "cus_alice",
+        stripeSubscriptionId: "sub_alice",
+        stripeSubscriptionCreatedAt: 100,
+        stripePriceId: "price_pro",
+        stripeStatus,
+        currentPeriodEnd: 2_000_000_000,
+        cancelAtPeriodEnd: false,
+      });
+    return () => repo.getAccountSubscription(scope);
+  }
+
+  /** Enough of Stripe to hold one customer's checkout pages and subscriptions. */
+  function fakeStripe(subscriptions: Stripe.Subscription[] = []) {
+    const pages: { id: string; status: string }[] = [];
+    const calls = {
+      createCustomer: vi.fn(async () => ({ id: "cus_new" })),
+      list: vi.fn(async () => ({ data: pages.filter((page) => page.status === "open") })),
+      expire: vi.fn(async (id: string) => {
+        pages.find((page) => page.id === id)!.status = "expired";
+      }),
+      createSession: vi.fn(async (_input: { customer: string }) => {
+        const id = `cs_${pages.length + 1}`;
+        pages.push({ id, status: "open" });
+        return { id, url: `https://checkout.stripe.test/${id}` };
+      }),
+    };
+    const stripe = {
+      customers: { create: calls.createCustomer },
+      checkout: {
+        sessions: { create: calls.createSession, list: calls.list, expire: calls.expire },
+      },
+      subscriptions: { list: vi.fn(async () => ({ data: subscriptions })) },
+    } as unknown as Stripe;
+    return { stripe, pages, ...calls };
+  }
+
+  it("leaves only the newest checkout payable, even when two are asked for at once", async () => {
+    const { stripe, pages, createCustomer } = fakeStripe();
+    const { createCheckoutSession } = await import("./billing");
+    await withAlice(() =>
+      Promise.all([createCheckoutSession(stripe, "pro"), createCheckoutSession(stripe, "pro")]),
+    );
+    expect(pages.map((page) => page.status)).toEqual(["expired", "open"]);
+    expect(createCustomer).toHaveBeenCalledOnce();
+  });
+
+  it("stops when the earlier checkout was just paid", async () => {
+    await saveAlice(null);
+    const { stripe, pages, expire, createSession } = fakeStripe();
+    pages.push({ id: "cs_paid", status: "open" });
+    expire.mockRejectedValueOnce(new Error("already complete"));
+    const { createCheckoutSession } = await import("./billing");
+    await expect(withAlice(() => createCheckoutSession(stripe))).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it("finds a subscription at Stripe whose webhook has not arrived", async () => {
+    const saved = await saveAlice(null);
+    const { stripe, createSession } = fakeStripe([subscription("active")]);
+    const { createCheckoutSession } = await import("./billing");
+    await expect(withAlice(() => createCheckoutSession(stripe))).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(createSession).not.toHaveBeenCalled();
+    expect(await saved()).toMatchObject({ stripeStatus: "active" });
+  });
+
+  it("makes a new customer when the key's Stripe account does not have the saved one", async () => {
+    const saved = await saveAlice(null);
+    const { stripe, list, createSession } = fakeStripe();
+    list.mockRejectedValueOnce(Object.assign(new Error("none"), { code: "resource_missing" }));
+    const { createCheckoutSession } = await import("./billing");
+    await withAlice(() => createCheckoutSession(stripe));
+    expect(createSession.mock.calls[0][0].customer).toBe("cus_new");
+    expect(await saved()).toMatchObject({ stripeCustomerId: "cus_new" });
+  });
+
+  it("deletes the Stripe customer with the account, and reports when Stripe did not", async () => {
+    await saveAlice("active");
+    const del = vi.fn().mockResolvedValue({ deleted: true });
+    const stripe = { customers: { del } } as unknown as Stripe;
+    const { deleteStripeCustomer } = await import("./billing");
+    const scope = { tenantId: "tenant_default", userId: "alice" };
+
+    await deleteStripeCustomer({ ...scope, userId: "never-paid" }, stripe);
+    expect(del).not.toHaveBeenCalled();
+    await deleteStripeCustomer(scope, stripe);
+    expect(del).toHaveBeenCalledWith("cus_alice");
+
+    del.mockRejectedValueOnce(Object.assign(new Error("gone"), { code: "resource_missing" }));
+    await deleteStripeCustomer(scope, stripe);
+    del.mockRejectedValueOnce(new Error("down"));
+    await expect(deleteStripeCustomer(scope, stripe)).rejects.toMatchObject({ status: 502 });
+    // Without a key nothing can be cancelled, so an account that is being charged must stay.
+    delete process.env.STRIPE_SECRET_KEY;
+    await expect(deleteStripeCustomer(scope)).rejects.toMatchObject({ status: 503 });
+  });
+
   it("rejects invalid webhook signatures before handling payloads", async () => {
     const stripe = {
       webhooks: {

@@ -94,7 +94,7 @@ async function provisionSsoUser(input: {
   const hostedTenantId = appConfig.appMode === "hosted" ? appConfig.hostedTenantId : null;
 
   if (appConfig.appMode === "hosted") {
-    if (!appConfig.capabilities.hostedSignups) {
+    if (!appConfig.capabilities.signups) {
       throw forbidden("Hosted signups are disabled");
     }
     if (!hostedTenantId) {

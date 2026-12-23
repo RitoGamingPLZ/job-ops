@@ -90,7 +90,7 @@ export const MCP_TOOLS: McpTool[] = [
   ),
   call(
     "subscribe",
-    `Get a secure checkout link for a monthly plan, starter or pro. get_account lists each plan's price, and a plan gives that much usage credit a month. A free account gets one search a month, of about 80 jobs. Per use: job scored ${price("job_score")}, search run ${price("pipeline_run")} plus ${price("job_search")} per job source, tailored resume ${price("tailoring")}, application ${price("application")}. Scoring and resume tailoring are free for a user who saved their own AI key. Give the link to the user to pay.`,
+    `Get a secure checkout link for a monthly plan, starter or pro. get_account lists each plan's price, and a plan gives that much usage credit a month. A free account gets one search a month, of about 80 jobs. Per use: job scored ${price("job_score")}, search run ${price("pipeline_run")} plus ${price("job_search")} per job source, tailored resume ${price("tailoring")}, application ${price("application")}. Scoring and resume tailoring are free for a user who saved their own AI key. Give the link to the user to pay. A new link replaces any earlier one.`,
     "POST /api/billing/checkout",
     object({ plan: { type: "string", enum: ["starter", "pro"] } }, ["plan"]),
   ),

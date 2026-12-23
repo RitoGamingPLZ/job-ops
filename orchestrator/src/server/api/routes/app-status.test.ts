@@ -34,7 +34,7 @@ describe("App status routes", () => {
         data: {
           appMode: "local",
           capabilities: {
-            hostedSignups: false,
+            signups: false,
             platformLlm: false,
             quotas: false,
             userEditableLlmSettings: true,
@@ -75,7 +75,7 @@ describe("App status routes", () => {
         data: {
           appMode: "hosted",
           capabilities: {
-            hostedSignups: true,
+            signups: true,
             platformLlm: true,
             quotas: true,
             userEditableLlmSettings: false,
