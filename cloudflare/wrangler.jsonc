@@ -107,4 +107,86 @@
     // Most JobSpy containers, and so most Indeed/LinkedIn scrapes at once across all users.
     "JOBSPY_POOL_SIZE": "4",
   },
+  // The dev site: `wrangler deploy --env dev`, run by CI on every push to the `dev` branch. It has
+  // its own Worker (job-ops-dev), database, files, scraper containers and secrets, and shares
+  // nothing with production. Bindings and vars are not inherited, so a new one goes in both places.
+  "env": {
+    "dev": {
+      "routes": [
+        {
+          "pattern": "jobdb-dev.alanchiu.net",
+          "custom_domain": true,
+        },
+      ],
+      "containers": [
+        {
+          "class_name": "ScraperContainer",
+          "scheduling_policy": "durable_object",
+          "images": {
+            "base": {
+              "dockerfile": "./Dockerfile",
+              "build_context": "..",
+            },
+          },
+        },
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "APP_STORE",
+            "class_name": "AppStore",
+          },
+          {
+            "name": "SCRAPE_COORDINATOR",
+            "class_name": "ScrapeCoordinatorDO",
+          },
+          {
+            "name": "SCRAPER_CONTAINER",
+            "class_name": "ScraperContainer",
+          },
+        ],
+      },
+      // Production's also records a class that only ever existed there.
+      "exports": {
+        "AppStore": {
+          "type": "durable-object",
+          "storage": "sqlite",
+        },
+        "ScrapeCoordinatorDO": {
+          "type": "durable-object",
+          "storage": "sqlite",
+        },
+        "ScraperContainer": {
+          "type": "durable-object",
+          "storage": "sqlite",
+        },
+      },
+      "r2_buckets": [
+        {
+          "binding": "DATA_BUCKET",
+          "bucket_name": "job-ops-data-dev",
+        },
+      ],
+      // No hourly scans or backups: they would wake paid containers with nobody using the site.
+      "triggers": {
+        "crons": [],
+      },
+      "vars": {
+        "NODE_ENV": "production",
+        "DATA_DIR": "/app/data",
+        "PORT": "3001",
+        "APP_PUBLIC_URL": "https://jobdb-dev.alanchiu.net",
+        "JOBOPS_PUBLIC_BASE_URL": "https://jobdb-dev.alanchiu.net",
+        "R2_BUCKET_NAME": "job-ops-data-dev",
+        "WRITE_FREEZE": "0",
+        "SCRAPER_POOL_SIZE": "1",
+        "APPLY_POOL_SIZE": "1",
+        "JOBOPS_DISABLE_ANALYTICS": "1",
+        "JOBOPS_BILLING_ENABLED": "true",
+        "JOBOPS_OPEN_SIGNUPS_ENABLED": "true",
+        "MAX_CONCURRENT_PIPELINES": "2",
+        "JOBSPY_POOL_SIZE": "1",
+      },
+    },
+  },
 }

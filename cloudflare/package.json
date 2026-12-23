@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "deploy:dev": "wrangler deploy --env dev",
     "deploy:dry-run": "wrangler deploy --dry-run",
     "types": "wrangler types",
     "check": "vp check",

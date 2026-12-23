@@ -1,9 +1,12 @@
 name: Deploy Cloudflare
 
+# `main` deploys production (jobdb.alanchiu.net) and `dev` deploys the dev site
+# (jobdb-dev.alanchiu.net). A manual run deploys the site of the branch it is started from.
 on:
   push:
     branches:
       - main
+      - dev
     # A push that only touches these files changes nothing that is deployed.
     paths-ignore:
       - README.md
@@ -11,12 +14,14 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: deploy-cloudflare
+  # Per branch, so a dev push never cancels a production deploy.
+  group: deploy-cloudflare-${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: Build App & Docs
+    if: github.ref_name == 'main' || github.ref_name == 'dev'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -54,6 +59,7 @@ jobs:
 
   check-worker:
     name: Check Cloudflare Worker
+    if: github.ref_name == 'main' || github.ref_name == 'dev'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -79,6 +85,9 @@ jobs:
     name: Deploy Worker & Container
     needs: [build, check-worker]
     runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.ref_name == 'main' && 'production' || 'development' }}
+      url: ${{ github.ref_name == 'main' && 'https://jobdb.alanchiu.net' || 'https://jobdb-dev.alanchiu.net' }}
     # The only GitHub token use is reading public release metadata during the image build.
     permissions:
       contents: read
@@ -121,13 +130,16 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Empty means the top level of wrangler.jsonc, which is production. The empty string has to
+          # come last: it is falsy, so `main && '' || 'dev'` would always be dev.
+          TARGET_ENV: ${{ github.ref_name == 'dev' && 'dev' || '' }}
         run: |
           set -o pipefail
           max_attempts=3
           for attempt in $(seq 1 "$max_attempts"); do
             log_file="$(mktemp)"
             status=0
-            vp exec wrangler deploy 2>&1 | tee "$log_file" || status=$?
+            vp exec wrangler deploy --env "$TARGET_ENV" 2>&1 | tee "$log_file" || status=$?
             if [ "$status" -eq 0 ]; then
               rm -f "$log_file"
               exit 0
