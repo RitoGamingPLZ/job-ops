@@ -71,6 +71,11 @@ export const OnboardingGate: React.FC = () => {
     return <Navigate to="/onboarding" replace />;
   }
 
+  // Back from Stripe: say how the payment went before asking for anything else.
+  if (location.pathname === "/settings" && new URLSearchParams(location.search).has("billing")) {
+    return null;
+  }
+
   return <OnboardingRedirect pathname={location.pathname} />;
 };
 

@@ -1,5 +1,5 @@
 import type { BillingStatusResponse } from "@shared/types";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { BillingSettingsSection } from "./BillingSettingsSection";
 
@@ -37,7 +37,7 @@ const free: BillingStatusResponse = {
   ],
 };
 
-function view(status: BillingStatusResponse) {
+function view(status: BillingStatusResponse, checkoutResult?: "success" | "cancelled") {
   const onUpgrade = vi.fn();
   const onManage = vi.fn();
   render(
@@ -45,6 +45,7 @@ function view(status: BillingStatusResponse) {
       status={status}
       isLoading={false}
       isBusy={false}
+      checkoutResult={checkoutResult}
       onUpgrade={onUpgrade}
       onManage={onManage}
     />,
@@ -85,6 +86,34 @@ describe("BillingSettingsSection", () => {
     expect(screen.getByText(/remains active until/)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }));
     expect(onManage).toHaveBeenCalledOnce();
+  });
+
+  it("says when a payment failed and sends the person to fix it", () => {
+    const { onManage } = view({
+      ...free,
+      subscription: { status: "past_due", currentPeriodEnd: null, cancelAtPeriodEnd: false },
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("could not take your payment");
+    fireEvent.click(screen.getByRole("button", { name: "Update payment method" }));
+    expect(onManage).toHaveBeenCalledOnce();
+  });
+
+  it("follows a checkout until the plan is active", () => {
+    view(free, "success");
+    expect(screen.getByRole("status")).toHaveTextContent("Waiting for Stripe");
+    cleanup();
+    view(
+      {
+        ...free,
+        plan: "starter",
+        subscription: { status: "active", currentPeriodEnd: null, cancelAtPeriodEnd: false },
+      },
+      "success",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Your Starter plan is active");
+    cleanup();
+    view(free, "cancelled");
+    expect(screen.getByRole("status")).toHaveTextContent("You have not been charged");
   });
 
   it("asks nothing of someone who was given the top plan", () => {

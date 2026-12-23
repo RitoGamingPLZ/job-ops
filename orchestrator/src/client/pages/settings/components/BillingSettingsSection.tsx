@@ -1,5 +1,9 @@
 import { SettingsSectionFrame } from "@client/pages/settings/components/SettingsSectionFrame";
 import {
+  hasCurrentSubscription,
+  hasPaymentProblem,
+} from "@client/pages/settings/subscription-status";
+import {
   ACTION_PRICE_MILLS,
   type BillingStatusResponse,
   type HostedUsageAction,
@@ -17,6 +21,8 @@ type BillingSettingsSectionProps = {
   status: BillingStatusResponse | undefined;
   isLoading: boolean;
   isBusy: boolean;
+  /** How the checkout the person just came back from ended. */
+  checkoutResult?: "success" | "cancelled" | null;
   onUpgrade: (plan: PaidPlan) => void;
   onManage: () => void;
 };
@@ -47,6 +53,7 @@ export function BillingSettingsSection({
   status,
   isLoading,
   isBusy,
+  checkoutResult = null,
   onUpgrade,
   onManage,
 }: BillingSettingsSectionProps) {
@@ -61,11 +68,37 @@ export function BillingSettingsSection({
   const credit = usage?.creditMills ?? 0;
   const spent = usage?.spentMills ?? 0;
   const percentage = credit ? Math.min(100, (spent / credit) * 100) : 0;
+  const paymentProblem = hasPaymentProblem(status);
+  const checkoutMessage =
+    checkoutResult === "cancelled" && !subscribed
+      ? "Checkout was cancelled. You have not been charged."
+      : checkoutResult === "success" && !paymentProblem
+        ? hasCurrentSubscription(status)
+          ? `Thank you. Your ${PLAN_LABELS[plan]} plan is active.`
+          : "Thank you. Waiting for Stripe to confirm your payment. This usually takes a few seconds; reload the page if it takes longer than a minute."
+        : null;
   const busy = isLoading || isBusy || !status;
   const watchLimit = status?.plans.find((offer) => offer.plan === plan)?.watchSourceLimit;
 
   return (
     <SettingsSectionFrame mode="panel" title="Plan & Billing" value="billing">
+      {checkoutMessage ? (
+        <p
+          role="status"
+          className="mb-4 rounded-md border border-border/60 bg-muted/40 p-3 text-sm"
+        >
+          {checkoutMessage}
+        </p>
+      ) : null}
+      {paymentProblem ? (
+        <p
+          role="alert"
+          className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm"
+        >
+          Stripe could not take your payment, so your subscription is on hold. Update your payment
+          method to get your plan back.
+        </p>
+      ) : null}
       <Card>
         <CardHeader className="flex flex-col gap-4 p-6 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex flex-col gap-2">
@@ -93,7 +126,11 @@ export function BillingSettingsSection({
 
           {subscribed ? (
             <Button type="button" variant="outline" disabled={busy} onClick={onManage}>
-              {isBusy ? "Opening Stripe…" : "Manage subscription"}
+              {isBusy
+                ? "Opening Stripe…"
+                : paymentProblem
+                  ? "Update payment method"
+                  : "Manage subscription"}
             </Button>
           ) : granted && plan === "pro" ? null : (
             <div className="flex flex-col gap-2">

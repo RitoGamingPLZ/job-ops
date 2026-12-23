@@ -14,6 +14,10 @@ import { ApplicationAnswersSection } from "@client/pages/settings/components/App
 import { ApplyRecipesSection } from "@client/pages/settings/components/ApplyRecipesSection";
 import { BackupSettingsSection } from "@client/pages/settings/components/BackupSettingsSection";
 import { BillingSettingsSection } from "@client/pages/settings/components/BillingSettingsSection";
+import {
+  hasCurrentSubscription,
+  hasPaymentProblem,
+} from "@client/pages/settings/subscription-status";
 import { ChatSettingsSection } from "@client/pages/settings/components/ChatSettingsSection";
 import { DangerZoneSection } from "@client/pages/settings/components/DangerZoneSection";
 import { DisplaySettingsSection } from "@client/pages/settings/components/DisplaySettingsSection";
@@ -776,11 +780,21 @@ export const SettingsPage: React.FC = () => {
     queryFn: api.getAppStatus,
   });
   const isHostedMode = appStatusQuery.data?.appMode === "hosted";
+  const checkoutParam = new URLSearchParams(location.search).get("billing");
+  const checkoutResult =
+    checkoutParam === "success" || checkoutParam === "cancelled" ? checkoutParam : null;
   const isBillingEnabled = Boolean(appStatusQuery.data?.capabilities.billing);
   const billingQuery = useQuery({
     queryKey: queryKeys.billing.status(),
     queryFn: api.getBillingStatus,
     enabled: isBillingEnabled,
+    // Stripe tells the server about a payment a moment after it sends the person back here.
+    refetchInterval: (query) =>
+      checkoutResult === "success" &&
+      !hasCurrentSubscription(query.state.data) &&
+      query.state.dataUpdateCount < 30
+        ? 2_000
+        : false,
   });
   const currentUserQuery = useQuery({
     queryKey: queryKeys.auth.currentUser(),
@@ -1246,7 +1260,7 @@ export const SettingsPage: React.FC = () => {
   );
 
   useEffect(() => {
-    const hash = location.hash.replace(/^#/, "");
+    const hash = location.hash.replace(/^#/, "") || (checkoutResult ? "billing" : "");
     const allSectionIds = visibleNavGroups.flatMap((g) => g.items.map((i) => i.id));
     if (hash && allSectionIds.includes(hash as SettingsSectionId)) {
       setActiveSection(hash as SettingsSectionId);
@@ -1255,7 +1269,7 @@ export const SettingsPage: React.FC = () => {
         setOpenGroups((prev) => (prev.includes(parentGroup.id) ? prev : [...prev, parentGroup.id]));
       }
     }
-  }, [location.hash, visibleNavGroups]);
+  }, [location.hash, checkoutResult, visibleNavGroups]);
 
   const visibleSectionIds = useMemo(
     () => filteredNavGroups.flatMap((group) => group.items.map((item) => item.id)),
@@ -1296,6 +1310,9 @@ export const SettingsPage: React.FC = () => {
 
     switch (sectionId) {
       case "billing":
+        if (hasPaymentProblem(billingQuery.data)) {
+          return { label: "Payment failed", variant: "destructive" as const };
+        }
         return billingQuery.data
           ? {
               label: PLAN_LABELS[billingQuery.data.plan],
@@ -1385,6 +1402,7 @@ export const SettingsPage: React.FC = () => {
           status={billingQuery.data}
           isLoading={billingQuery.isLoading}
           isBusy={isBillingBusy}
+          checkoutResult={checkoutResult}
           onUpgrade={(plan) => void openStripe(() => api.createBillingCheckout(plan))}
           onManage={() => void openStripe(api.createBillingPortal)}
         />

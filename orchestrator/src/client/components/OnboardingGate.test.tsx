@@ -1,3 +1,4 @@
+import { getAuthBootstrapStatus } from "@client/api";
 import { useOnboardingStatus } from "@client/hooks/useOnboardingStatus";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -53,6 +54,28 @@ describe("OnboardingGate", () => {
     );
 
     expect(await screen.findByText("onboarding")).toBeInTheDocument();
+  });
+
+  it("lets someone returning from Stripe see how the payment went", async () => {
+    vi.mocked(useOnboardingStatus).mockReturnValue({
+      checking: false,
+      complete: false,
+    } as any);
+
+    render(
+      <MemoryRouter initialEntries={["/settings?billing=success"]}>
+        <OnboardingGate />
+        <Routes>
+          <Route path="/settings" element={<div>settings</div>} />
+          <Route path="/onboarding" element={<div>onboarding</div>} />
+        </Routes>
+      </MemoryRouter>,
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(getAuthBootstrapStatus).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(screen.getByText("settings")).toBeInTheDocument();
   });
 
   it("does not redirect when the user is already on onboarding", () => {

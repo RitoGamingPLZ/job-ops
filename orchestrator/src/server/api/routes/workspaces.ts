@@ -8,6 +8,7 @@ import { deleteUserAgentKeys } from "@server/repositories/agent-access";
 import * as authSessionsRepo from "@server/repositories/auth-sessions";
 import * as invitationsRepo from "@server/repositories/user-invitations";
 import * as usersRepo from "@server/repositories/users";
+import { deleteStripeCustomer } from "@server/services/billing";
 import { clearServerCredentialCache } from "@server/services/server-credentials";
 import {
   clearUserPermissionCache,
@@ -278,6 +279,7 @@ workspacesRouter.delete(
       return;
     }
 
+    await deleteStripeCustomer({ tenantId: existing.workspaceId, userId });
     await authSessionsRepo.revokeAuthSessionsForUser(userId);
     deleteUserAgentKeys(userId);
     await usersRepo.deleteUserAndPrivateWorkspace(userId);
