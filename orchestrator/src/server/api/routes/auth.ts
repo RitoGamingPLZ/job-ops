@@ -9,14 +9,17 @@ import {
 } from "@infra/errors";
 import { asyncRoute, fail, ok } from "@infra/http";
 import { clientIp } from "@infra/rate-limit";
+import { runWithRequestContext } from "@infra/request-context";
 import { blacklistToken, signToken, verifyToken } from "@server/auth/jwt";
 import { verifyPassword } from "@server/auth/password";
 import { hashSignupAddress } from "@server/auth/signup-address";
 import { getJobOpsAppConfig } from "@server/config/app-mode";
 import { isDemoMode } from "@server/config/demo";
+import { publicOrigin } from "@server/mcp/public-origin";
 import { getOrCreateAnalyticsInstallState } from "@server/repositories/product-analytics";
 import * as invitationsRepo from "@server/repositories/user-invitations";
 import * as usersRepo from "@server/repositories/users";
+import { createAgentKey } from "@server/services/agent-access";
 import type { Request, Response } from "express";
 import { Router } from "express";
 import { z } from "zod";
@@ -34,6 +37,12 @@ const loginSchema = z.object({
 const setupSchema = loginSchema.extend({
   password: z.string().min(8).max(500),
   displayName: z.string().trim().min(1).max(120).optional(),
+});
+
+const signupSchema = setupSchema.extend({
+  username: z.string().trim().min(1).max(120),
+  /** Set by an AI agent signing its user up: also returns a key for `/mcp` under this name. */
+  agentKeyName: z.string().trim().min(1).max(100).optional(),
 });
 
 function toSetupValidationMessage(error: z.ZodError): string {
@@ -72,20 +81,17 @@ authRouter.post(
     }
 
     const appConfig = getJobOpsAppConfig();
-    if (appConfig.appMode !== "hosted") {
-      fail(res, forbidden("Signup is available only in hosted mode"));
+    if (!appConfig.capabilities.signups) {
+      fail(res, forbidden("Sign-up is not open on this server"));
       return;
     }
-    if (!appConfig.capabilities.hostedSignups) {
-      fail(res, forbidden("Hosted signups are disabled"));
-      return;
-    }
-    if (!appConfig.hostedTenantId) {
-      fail(res, serviceUnavailable("Hosted tenant is not configured"));
+    // The first account owns a local server, so it only comes from the setup wizard.
+    if (appConfig.appMode !== "hosted" && (await usersRepo.countUsers()) === 0) {
+      fail(res, badRequest("Initial setup is required before sign-up"));
       return;
     }
 
-    const parsed = setupSchema.safeParse(req.body);
+    const parsed = signupSchema.safeParse(req.body);
     if (!parsed.success) {
       fail(res, badRequest(toSetupValidationMessage(parsed.error), parsed.error.flatten()));
       return;
@@ -93,17 +99,26 @@ authRouter.post(
 
     let user: usersRepo.PublicUser | null;
     try {
-      user = await usersRepo.createHostedTenantUser({
+      const account = {
         username: parsed.data.username,
         password: parsed.data.password,
         displayName: parsed.data.displayName ?? parsed.data.username,
-        tenantId: appConfig.hostedTenantId,
         signupLimit: {
           ipHash: await hashSignupAddress(clientIp(req)),
           since: new Date(Date.now() - SIGNUP_WINDOW_DAYS * DAY_MS).toISOString(),
           max: SIGNUPS_PER_ADDRESS,
         },
-      });
+      };
+      user = appConfig.hostedTenantId
+        ? await usersRepo.createHostedTenantUser({
+            ...account,
+            tenantId: appConfig.hostedTenantId,
+          })
+        : await usersRepo.createPrivateWorkspaceUser({
+            ...account,
+            // The free credit is spent on the server's AI, but only where it is enforced.
+            permissions: { defaultModel: appConfig.capabilities.quotas },
+          });
     } catch (error) {
       if (error instanceof usersRepo.SignupLimitError) {
         fail(
@@ -134,7 +149,17 @@ authRouter.post(
       isSystemAdmin: user.isSystemAdmin,
     });
 
-    ok(res, { token, expiresIn, user }, 201);
+    const { agentKeyName } = parsed.data;
+    const agent = agentKeyName
+      ? {
+          agentKey: runWithRequestContext({ userId: user.id, tenantId: user.workspaceId }, () =>
+            createAgentKey(agentKeyName),
+          ),
+          mcpUrl: `${publicOrigin(req)}/mcp`,
+        }
+      : {};
+    res.setHeader("Cache-Control", "no-store");
+    ok(res, { token, expiresIn, user, ...agent }, 201);
   }),
 );
 

@@ -343,6 +343,102 @@ describe("Auth routes", () => {
     });
   });
 
+  describe("POST /api/auth/signup on an open local server", () => {
+    const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+      fetch(`${baseUrl}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      });
+
+    async function start(env: Record<string, string> = {}) {
+      ({ server, baseUrl, closeDb, tempDir } = await startServer({
+        env: { ...AUTH_ENV, JOBOPS_OPEN_SIGNUPS_ENABLED: "true", ...env },
+      }));
+    }
+
+    it("gives each person a private workspace on the free plan with the server's AI", async () => {
+      await start({ JOBOPS_BILLING_ENABLED: "true" });
+      const made = [];
+      for (const username of ["open-a", "open-b"]) {
+        const res = await post("/api/auth/signup", { username, password: "open-secret" });
+        expect(res.status).toBe(201);
+        made.push((await res.json()).data);
+      }
+      expect(made[0].user).toMatchObject({
+        isSystemAdmin: false,
+        permissions: { defaultModel: true, serverCredentials: false },
+      });
+      expect(made[0].agentKey).toBeUndefined();
+      expect(made[0].user.workspaceId).not.toBe(made[1].user.workspaceId);
+      expect(made[0].user.workspaceId).not.toBe("tenant_default");
+
+      const billing = await fetch(`${baseUrl}/api/billing/status`, {
+        headers: { Authorization: `Bearer ${made[0].token}` },
+      });
+      expect((await billing.json()).data).toMatchObject({
+        plan: "free",
+        platformAiIncluded: true,
+        usage: { quotasEnabled: true, creditMills: 1_000 },
+      });
+    });
+
+    it("does not hand out the server's AI when nothing limits its use", async () => {
+      await start();
+      const res = await post("/api/auth/signup", { username: "open-a", password: "open-secret" });
+      expect((await res.json()).data.user.permissions.defaultModel).toBe(false);
+    });
+
+    it("lets an agent sign its user up and connect with the returned key", async () => {
+      await start({ JOBOPS_BILLING_ENABLED: "true" });
+      const rpc = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_account" } };
+      const refused = await post("/mcp", rpc);
+      expect(refused.status).toBe(401);
+      expect((await refused.json()).error.message).toContain("/api/auth/signup");
+
+      const res = await post("/api/auth/signup", {
+        username: "agent-user",
+        password: "open-secret",
+        agentKeyName: "My assistant",
+      });
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const { agentKey, mcpUrl } = (await res.json()).data;
+      expect(agentKey).toMatchObject({ name: "My assistant", connection: "key" });
+      expect(mcpUrl).toMatch(/\/mcp$/);
+
+      const called = await post("/mcp", rpc, {
+        Authorization: `Bearer ${agentKey.token}`,
+        Accept: "application/json, text/event-stream",
+      });
+      expect(called.status).toBe(200);
+      const { result } = await called.json();
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(result.content[0].text)).toMatchObject({ plan: "free" });
+    });
+
+    it("keeps the limit of three accounts per address", async () => {
+      await start();
+      const statuses = [];
+      for (const username of ["a1", "a2", "a3", "a4"])
+        statuses.push(
+          (
+            await post(
+              "/api/auth/signup",
+              { username, password: "open-secret" },
+              { "cf-connecting-ip": "203.0.113.7" },
+            )
+          ).status,
+        );
+      expect(statuses).toEqual([201, 201, 201, 429]);
+    });
+
+    it("cannot be used to claim a server that has no admin yet", async () => {
+      await start({ BASIC_AUTH_USER: "", BASIC_AUTH_PASSWORD: "" });
+      const res = await post("/api/auth/signup", { username: "first", password: "open-secret" });
+      expect(res.status).toBe(400);
+    });
+  });
+
   describe("POST /api/auth/signup gated modes", () => {
     it("rejects signup in local mode", async () => {
       ({ server, baseUrl, closeDb, tempDir } = await startServer({
@@ -388,7 +484,7 @@ describe("Auth routes", () => {
       const body = await res.json();
       expect(body.ok).toBe(false);
       expect(body.error.code).toBe("FORBIDDEN");
-      expect(body.error.message).toContain("Hosted signups are disabled");
+      expect(body.error.message).toContain("Sign-up is not open");
     });
 
     it("rejects signup in demo mode", async () => {

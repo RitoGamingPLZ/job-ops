@@ -113,7 +113,7 @@ describe("onboarding status engine", () => {
     mocks.getJobOpsAppStatus.mockReturnValue({
       appMode: "local",
       capabilities: {
-        hostedSignups: false,
+        signups: false,
         platformLlm: false,
         quotas: false,
         userEditableLlmSettings: true,
@@ -395,7 +395,7 @@ describe("onboarding status engine", () => {
     mocks.getJobOpsAppStatus.mockReturnValue({
       appMode: "hosted",
       capabilities: {
-        hostedSignups: true,
+        signups: true,
         platformLlm: true,
         quotas: true,
         userEditableLlmSettings: false,

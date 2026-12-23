@@ -6,6 +6,7 @@ vi.mock("@server/repositories/account-subscriptions", () => ({
 }));
 vi.mock("@server/repositories/users", () => ({
   getGrantedPlan: subscription.granted,
+  getUserPermissions: vi.fn(async () => null),
   getUserById: vi.fn(),
 }));
 

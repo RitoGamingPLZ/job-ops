@@ -42,6 +42,20 @@ claude mcp add --transport http job-ops https://your-jobops.example.com/mcp \
 
 Remove a key or connected app under **Settings → AI Agents** at any time.
 
+### Without an account
+
+When the server is open to everyone (`JOBOPS_OPEN_SIGNUPS_ENABLED=true`), an app with its own sign-in shows a **Create account** tab on the JobOps page it opens.
+
+An assistant that can make web requests can also create the account itself, with your agreement. Choose the username and password with it: you need them to approve applications in JobOps.
+
+```bash
+curl -X POST https://your-jobops.example.com/api/auth/signup \
+  -H "Content-Type: application/json" \
+  -d '{"username":"sam","password":"a-long-password","agentKeyName":"My assistant"}'
+```
+
+`data.agentKey.token` in the reply is the key for `/mcp` and is shown once. One IP address can make 3 accounts in 30 days, so assistants that run on a shared cloud address should use the sign-in page instead.
+
 ### A new user
 
 The assistant is told to check the career library first. If it is empty, it asks for the user's resume and sends it with `import_resume` as plain text (it reads an attached PDF or Word file itself). That sets the base resume and fills the career library, and costs one AI-writing use.
@@ -72,7 +86,7 @@ A free account also gets **one search a month**, which looks for about 80 jobs: 
 | PDF export                                                                | $0.005 |
 | Application                                                               | $0.20  |
 
-AI prices are about 5 times what the AI call costs on the server's default model. An application is one charge for up to 6 fills of its form as you answer its questions, and is not charged when no browser was available. Paid plans include the server's AI model. System admins are never limited. Sign-up in hosted mode is limited to 3 new accounts per IP address (or IPv6 /64) in 30 days. Agent requests are not limited by address, because everyone on one AI platform shares its addresses.
+AI prices are about 5 times what the AI call costs on the server's default model. An application is one charge for up to 6 fills of its form as you answer its questions, and is not charged when no browser was available. Paid plans include the server's AI model. System admins are never limited. Open sign-up is limited to 3 new accounts per IP address (or IPv6 /64) in 30 days. Agent requests are not limited by address, because everyone on one AI platform shares its addresses.
 
 An administrator changes a plan's monthly credit and Stripe price on the **Plans** page, without a
 deploy. The price shown is read from Stripe, and current subscribers keep the price they signed up at.
@@ -84,6 +98,7 @@ users; a change that breaks this, to either plan, is refused.
 | Variable                                         | Effect                                                                             |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------- |
 | `JOBOPS_BILLING_ENABLED=true`                    | Plans, credit and Stripe on a local (invitation) server. Always on in hosted mode. |
+| `JOBOPS_OPEN_SIGNUPS_ENABLED=true`               | Anyone can create a free account on a local server.                                |
 | `JOBOPS_HOSTED_QUOTAS_ENABLED=true`              | Hosted mode only: enforce the credit.                                              |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`     | Stripe. Point the webhook at `/api/billing/webhook`.                               |
 | `STRIPE_STARTER_PRICE_ID`, `STRIPE_PRO_PRICE_ID` | Monthly Stripe Prices of $15 and $40. Only fill prices the app does not have yet.  |

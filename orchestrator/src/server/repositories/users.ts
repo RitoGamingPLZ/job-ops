@@ -53,6 +53,9 @@ export function isUsernameConflictError(error: unknown): boolean {
 /** The address a sign-up came from has made as many accounts as it may in the window. */
 export class SignupLimitError extends Error {}
 
+/** At most `max` accounts from one address since `since`; creating one past it throws SignupLimitError. */
+type SignupLimit = { ipHash: string; since: string; max: number };
+
 function slugify(value: string): string {
   return (
     normalizeUsername(value)
@@ -241,6 +244,17 @@ function insertUserWithMembership(
     .run();
 }
 
+/** Counted in the same transaction as the insert, so parallel sign-ups cannot all pass. */
+function assertSignupLimit(tx: DbTransaction, limit: SignupLimit | undefined): void {
+  if (!limit) return;
+  const recent = tx
+    .select({ count: sql<number>`count(*)` })
+    .from(users)
+    .where(and(eq(users.signupIpHash, limit.ipHash), gte(users.createdAt, limit.since)))
+    .get();
+  if ((recent?.count ?? 0) >= limit.max) throw new SignupLimitError();
+}
+
 async function loadCreatedUser(userId: string): Promise<PublicUser> {
   const user = await getUserById(userId);
   if (!user) throw new Error("Failed to load created user");
@@ -286,6 +300,7 @@ export async function createPrivateWorkspaceUser(input: {
   mustChangePassword?: boolean;
   useDefaultTenant?: boolean;
   permissions?: Partial<UserPermissions>;
+  signupLimit?: SignupLimit;
 }): Promise<PublicUser> {
   const now = new Date().toISOString();
   const username = normalizeUsername(input.username);
@@ -298,6 +313,7 @@ export async function createPrivateWorkspaceUser(input: {
   const { passwordHash, passwordSalt } = await hashPassword(input.password);
 
   db.transaction((tx) => {
+    assertSignupLimit(tx, input.signupLimit);
     if (input.useDefaultTenant) {
       ensureDefaultTenant(tx, now);
     } else {
@@ -319,6 +335,7 @@ export async function createPrivateWorkspaceUser(input: {
         : null,
       now,
       grantedPlan: input.grantedPlan,
+      signupIpHash: input.signupLimit?.ipHash ?? null,
     });
   });
 
@@ -330,14 +347,12 @@ export async function createHostedTenantUser(input: {
   password: string;
   tenantId: string;
   displayName?: string | null;
-  /** At most `max` accounts from one address since `since`; throws SignupLimitError past it. */
-  signupLimit?: { ipHash: string; since: string; max: number };
+  signupLimit?: SignupLimit;
 }): Promise<PublicUser | null> {
   const now = new Date().toISOString();
   const username = normalizeUsername(input.username);
   const userId = randomUUID();
   const { passwordHash, passwordSalt } = await hashPassword(input.password);
-  const limit = input.signupLimit;
 
   const created = db.transaction((tx) => {
     const tenant = tx
@@ -347,15 +362,7 @@ export async function createHostedTenantUser(input: {
       .get();
     if (!tenant) return false;
 
-    // Counted in the same transaction as the insert, so parallel sign-ups cannot all pass.
-    if (limit) {
-      const recent = tx
-        .select({ count: sql<number>`count(*)` })
-        .from(users)
-        .where(and(eq(users.signupIpHash, limit.ipHash), gte(users.createdAt, limit.since)))
-        .get();
-      if ((recent?.count ?? 0) >= limit.max) throw new SignupLimitError();
-    }
+    assertSignupLimit(tx, input.signupLimit);
 
     insertUserWithMembership(tx, {
       userId,
@@ -365,7 +372,7 @@ export async function createHostedTenantUser(input: {
       displayName: input.displayName?.trim() || null,
       passwordHash,
       passwordSalt,
-      signupIpHash: limit?.ipHash ?? null,
+      signupIpHash: input.signupLimit?.ipHash ?? null,
       now,
     });
 

@@ -25,14 +25,14 @@ export const loginAccountLimiter = createRateLimiter({
 });
 
 /**
- * Slows bursts of sign-up attempts. The lasting limit (3 accounts per address in 30 days) is stored
+ * Slows bursts of sign-up attempts, failed ones (a taken username) included. The lasting limit (3 accounts per address in 30 days) is stored
  * with the accounts, since this memory is lost whenever the server restarts. Only sign-up is
  * limited by address: agent traffic arrives from the AI platform's servers, shared by all its users.
  */
 export const signupIpLimiter = createRateLimiter({
   name: "signup-ip",
-  windowMs: 24 * 60 * MINUTE,
-  max: 3,
+  windowMs: 60 * MINUTE,
+  max: 20,
   methods: ["POST"],
   key: (req) => `ip:${clientIp(req)}`,
 });
