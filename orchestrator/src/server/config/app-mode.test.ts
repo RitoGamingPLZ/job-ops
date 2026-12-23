@@ -6,7 +6,7 @@ describe("hosted app-mode config", () => {
     expect(getJobOpsAppStatus({})).toEqual({
       appMode: "local",
       capabilities: {
-        hostedSignups: false,
+        signups: false,
         platformLlm: false,
         quotas: false,
         userEditableLlmSettings: true,
@@ -49,6 +49,18 @@ describe("hosted app-mode config", () => {
     ).toThrow("JOBOPS_HOSTED_SIGNUPS_ENABLED must be a boolean flag");
   });
 
+  it("opens sign-up on a local server only with its own flag", () => {
+    const status = (env: Record<string, string>) => getJobOpsAppStatus(env).capabilities.signups;
+    expect(status({ JOBOPS_OPEN_SIGNUPS_ENABLED: "true" })).toBe(true);
+    expect(
+      status({
+        JOBOPS_APP_MODE: "hosted",
+        JOBOPS_HOSTED_TENANT_ID: "tenant_hosted",
+        JOBOPS_OPEN_SIGNUPS_ENABLED: "true",
+      }),
+    ).toBe(false);
+  });
+
   it("only activates hosted flags in hosted mode", () => {
     const localStatus = getJobOpsAppStatus({
       JOBOPS_HOSTED_SIGNUPS_ENABLED: "true",
@@ -59,7 +71,7 @@ describe("hosted app-mode config", () => {
     expect(localStatus).toEqual({
       appMode: "local",
       capabilities: {
-        hostedSignups: false,
+        signups: false,
         platformLlm: false,
         quotas: false,
         userEditableLlmSettings: true,
@@ -78,7 +90,7 @@ describe("hosted app-mode config", () => {
     expect(hostedStatus).toEqual({
       appMode: "hosted",
       capabilities: {
-        hostedSignups: true,
+        signups: true,
         platformLlm: true,
         quotas: true,
         userEditableLlmSettings: false,

@@ -1,6 +1,6 @@
 import { getJobOpsAppConfig } from "@server/config/app-mode";
 import { getAccountSubscription } from "@server/repositories/account-subscriptions";
-import { getGrantedPlan } from "@server/repositories/users";
+import { getGrantedPlan, getUserPermissions } from "@server/repositories/users";
 import { getBillingPlans, planForPrice } from "@server/services/billing-plans";
 import { getPrivateDataScope } from "@server/tenancy/private-scope";
 import {
@@ -21,18 +21,22 @@ export async function getEntitlementsFor(scope: {
   userId: string;
 }): Promise<AccountEntitlements> {
   const config = getJobOpsAppConfig();
-  const [subscription, grantedPlan, plans] = await Promise.all([
+  const [subscription, grantedPlan, plans, permissions] = await Promise.all([
     getAccountSubscription({ tenantId: scope.tenantId, userId: scope.userId }),
     getGrantedPlan(scope.userId),
     getBillingPlans(),
+    getUserPermissions(scope.userId),
   ]);
   const paid = PAYING_STATUSES.has(subscription?.stripeStatus ?? "")
     ? planForPrice(plans, subscription?.stripePriceId)
     : null;
   const plan = higher(paid ?? "free", grantedPlan ?? "free");
   const hosted = config.appMode === "hosted";
-  // On a local server a paid or granted plan includes the server's AI model.
-  const platformAiIncluded = hosted ? config.capabilities.platformLlm : plan !== "free";
+  // On a local server a paid or granted plan includes the server's AI model, as does being given
+  // access to it, which open sign-up does.
+  const platformAiIncluded = hosted
+    ? config.capabilities.platformLlm
+    : plan !== "free" || Boolean(permissions?.defaultModel);
 
   return {
     plan,

@@ -10,7 +10,7 @@ vi.mock("@client/api", () => ({
   getAppStatus: vi.fn(async () => ({
     appMode: "local",
     capabilities: {
-      hostedSignups: false,
+      signups: false,
       platformLlm: false,
       quotas: false,
       userEditableLlmSettings: true,
@@ -55,7 +55,7 @@ import {
 const localAppStatus = {
   appMode: "local" as const,
   capabilities: {
-    hostedSignups: false,
+    signups: false,
     platformLlm: false,
     quotas: false,
     userEditableLlmSettings: true,
@@ -67,7 +67,7 @@ const localAppStatus = {
 const hostedSignupAppStatus = {
   appMode: "hosted" as const,
   capabilities: {
-    hostedSignups: true,
+    signups: true,
     platformLlm: false,
     quotas: false,
     userEditableLlmSettings: true,
@@ -80,7 +80,7 @@ const hostedSignupDisabledAppStatus = {
   ...hostedSignupAppStatus,
   capabilities: {
     ...hostedSignupAppStatus.capabilities,
-    hostedSignups: false,
+    signups: false,
   },
 };
 
@@ -209,6 +209,17 @@ describe("SignInPage", () => {
 
     expect(await screen.findByRole("tab", { name: "Create account" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("shows signup on a local server that is open to everyone", async () => {
+    vi.mocked(getAppStatus).mockResolvedValueOnce({
+      ...hostedSignupAppStatus,
+      appMode: "local",
+    });
+
+    renderSignInPage(["/sign-in"]);
+
+    expect(await screen.findByRole("tab", { name: "Create account" })).toBeInTheDocument();
   });
 
   it("hides hosted signup when hosted signups are disabled", async () => {

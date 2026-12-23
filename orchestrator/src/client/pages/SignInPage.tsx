@@ -34,7 +34,7 @@ export function SignInPage() {
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
-  const [hostedSignupEnabled, setHostedSignupEnabled] = useState(false);
+  const [signupEnabled, setSignupEnabled] = useState(false);
   const [isBusy, setIsBusy] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [rememberedUsers, setRememberedUsers] = useState(() => loadRememberedAuthUsers());
@@ -66,8 +66,7 @@ export function SignInPage() {
       try {
         const appStatus = await getAppStatus();
         if (cancelled) return;
-        const canSignup = appStatus.appMode === "hosted" && appStatus.capabilities.hostedSignups;
-        setHostedSignupEnabled(canSignup);
+        setSignupEnabled(appStatus.capabilities.signups);
 
         const bootstrap = await getAuthBootstrapStatus();
         if (cancelled) return;
@@ -180,7 +179,7 @@ export function SignInPage() {
   const title = authMode === "signup" ? "Create account" : "Sign in";
   const description =
     authMode === "signup"
-      ? "Create your JobOps account for this hosted workspace."
+      ? "Create your JobOps account. Keep the password safe: it cannot be reset by email."
       : "Enter your JobOps username and password.";
 
   return (
@@ -192,7 +191,7 @@ export function SignInPage() {
             <CardDescription>{description}</CardDescription>
           </CardHeader>
           <CardContent>
-            {hostedSignupEnabled ? (
+            {signupEnabled ? (
               <Tabs
                 value={authMode}
                 onValueChange={(value) => resetFormFeedback(value as AuthMode)}

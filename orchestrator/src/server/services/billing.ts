@@ -1,4 +1,4 @@
-import { badRequest, conflict, notFound, serviceUnavailable } from "@infra/errors";
+import { badRequest, conflict, notFound, serviceUnavailable, upstreamError } from "@infra/errors";
 import { updateBillingPlanRow } from "@server/repositories/billing-plans";
 import { getBillingPlans, planForPrice } from "@server/services/billing-plans";
 import { getJobOpsAppConfig } from "@server/config/app-mode";
@@ -149,6 +149,15 @@ async function persistSubscription(subscription: Stripe.Subscription) {
   });
 }
 
+function isMissingInStripe(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "resource_missing"
+  );
+}
+
 async function retrieveCurrentSubscription(
   stripe: Stripe,
   subscription: Stripe.Subscription,
@@ -156,16 +165,58 @@ async function retrieveCurrentSubscription(
   try {
     return await stripe.subscriptions.retrieve(subscription.id);
   } catch (error) {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "resource_missing"
-    ) {
+    if (isMissingInStripe(error)) {
       return { ...subscription, status: "canceled" };
     }
     throw error;
   }
+}
+
+const checkoutQueue = new Map<string, Promise<unknown>>();
+
+/** One checkout at a time per account, so two clicks cannot open two pages that both take money. */
+async function inCheckoutQueue<T>(scope: AccountBillingScope, work: () => Promise<T>): Promise<T> {
+  const key = `${scope.tenantId}:${scope.userId}`;
+  const previous = checkoutQueue.get(key) ?? Promise.resolve();
+  const current = previous.catch(() => {}).then(work);
+  checkoutQueue.set(key, current);
+  try {
+    return await current;
+  } finally {
+    if (checkoutQueue.get(key) === current) checkoutQueue.delete(key);
+  }
+}
+
+/**
+ * Make sure a new checkout is the only way this customer can subscribe: close earlier checkout
+ * pages, then ask Stripe for a subscription whose webhook has not arrived yet. Returns false when
+ * Stripe does not know the customer, for example after changing from a test key to a live one.
+ */
+async function prepareForCheckout(client: Stripe, customerId: string): Promise<boolean> {
+  let open: Stripe.Checkout.Session[];
+  try {
+    open = (
+      await client.checkout.sessions.list({ customer: customerId, status: "open", limit: 100 })
+    ).data;
+  } catch (error) {
+    if (isMissingInStripe(error)) return false;
+    throw error;
+  }
+  for (const session of open) {
+    try {
+      await client.checkout.sessions.expire(session.id);
+    } catch {
+      // It was paid a moment ago, or Stripe is unreachable: neither is safe to continue from.
+      throw conflict("An earlier checkout is still being processed. Try again in a minute.");
+    }
+  }
+  const { data } = await client.subscriptions.list({ customer: customerId, limit: 100 });
+  const subscription = data.find((item) => OPEN_SUBSCRIPTION_STATUSES.has(item.status));
+  if (subscription) {
+    await persistSubscription(subscription);
+    throw conflict("This account already has a Stripe subscription.");
+  }
+  return true;
 }
 
 export async function createCheckoutSession(
@@ -175,6 +226,14 @@ export async function createCheckoutSession(
   requireBilling();
   const client = stripe ?? getStripe();
   const scope = getCurrentScope();
+  return inCheckoutQueue(scope, () => openCheckout(client, scope, plan));
+}
+
+async function openCheckout(
+  client: Stripe,
+  scope: AccountBillingScope,
+  plan: PaidPlan,
+): Promise<{ url: string }> {
   const existing = await getAccountSubscription(scope);
   if (
     existing?.stripeSubscriptionId &&
@@ -184,17 +243,14 @@ export async function createCheckoutSession(
     throw conflict("This account already has a Stripe subscription.");
   }
 
-  const customerId =
-    existing?.stripeCustomerId ??
-    (
-      await client.customers.create({
-        metadata: metadataFor(scope),
-      })
-    ).id;
-  if (!existing) await saveStripeCustomer(scope, customerId);
-
   const price = (await getBillingPlans())[plan].stripePriceId;
   if (!price) throw serviceUnavailable("This plan has no Stripe price configured.");
+
+  let customerId = existing?.stripeCustomerId;
+  if (!customerId || !(await prepareForCheckout(client, customerId))) {
+    customerId = (await client.customers.create({ metadata: metadataFor(scope) })).id;
+    await saveStripeCustomer(scope, customerId);
+  }
   const baseUrl = getPublicBaseUrl();
   const session = await client.checkout.sessions.create({
     mode: "subscription",
@@ -227,6 +283,32 @@ export async function createPortalSession(stripe?: Stripe): Promise<{ url: strin
     return_url: `${getPublicBaseUrl()}/settings`,
   });
   return { url: session.url };
+}
+
+/**
+ * Before an account is deleted: delete its Stripe customer, which cancels every subscription and
+ * leaves no checkout page that could still be paid. Throws when Stripe did not confirm, so the
+ * account is kept rather than charged with nobody able to cancel it.
+ */
+export async function deleteStripeCustomer(
+  scope: AccountBillingScope,
+  stripe?: Stripe,
+): Promise<void> {
+  const existing = await getAccountSubscription(scope);
+  if (!existing) return;
+  const mayBeCharged = OPEN_SUBSCRIPTION_STATUSES.has(
+    existing.stripeStatus as Stripe.Subscription.Status,
+  );
+  if (!stripe && !process.env.STRIPE_SECRET_KEY?.trim() && !mayBeCharged) return;
+  const client = stripe ?? getStripe();
+  try {
+    await client.customers.del(existing.stripeCustomerId);
+  } catch (error) {
+    if (isMissingInStripe(error)) return;
+    throw upstreamError(
+      "Stripe did not confirm that this account's subscription was cancelled, so the account was not deleted. Try again.",
+    );
+  }
 }
 
 export async function handleStripeWebhook(
